@@ -131,6 +131,7 @@ let undoStack = [], redoStack = [];
 let zoomMode = 'fit', zoom = 1;
 let insertMode = null, view = 'normal', focusArea = 'stage';
 let showGrid = false, guidesOn = true, savedRange = null, show = null;
+let focusMode = false;
 let tplMode = null, showNotes = true, toolbarHidden = false, openMenuName = null;
 
 const S = () => doc.slides[cur];
@@ -270,7 +271,7 @@ function scheduleThumb() {
   }, 200);
 }
 
-function updateStatus() { $('stSlide').textContent = tplMode ? `템플릿 ${cur + 1}/${doc.slides.length}` : `슬라이드 ${cur + 1}/${doc.slides.length}`; }
+function updateStatus() { $('focusInfo').textContent = `${cur + 1} / ${doc.slides.length}`; $('stSlide').textContent = tplMode ? `템플릿 ${cur + 1}/${doc.slides.length}` : `슬라이드 ${cur + 1}/${doc.slides.length}`; }
 const docName = () => (filePath ? filePath.split(/[\\/]/).pop().replace(/\.slides$/i, '') : '프레젠테이션1');
 function updateTitle() {
   if (tplMode) {
@@ -1276,7 +1277,7 @@ function endShow() {
   show = null;
   $('show').classList.add('hidden');
   $('showStage').innerHTML = '';
-  window.api.setFullScreen(false);
+  window.api.setFullScreen(focusMode);
   goSlide(i);
 }
 let cursorTimer;
@@ -1528,6 +1529,7 @@ const CMD = {
     addElement(el);
   },
   fontSizeMenu: (a, btn) => sizeList(btn.parentElement),
+  exitFocus: () => setFocusMode(false), focusMode: () => setFocusMode(!focusMode),
   settingsOk: () => closeSettings(true), settingsCancel: () => closeSettings(false),
   sizeMenu: (a, btn) => openPopup(btn, (p) => {
     p.appendChild(mi('와이드스크린 (16:9)', () => setSlideSize(960, 540), { on: doc.w / doc.h > 1.5 }));
@@ -1638,7 +1640,8 @@ function buildMenu(name, p) {
         mi('이 슬라이드 숨기기', toggleHidden, { check: S().hidden }), sub('화면 전환', transItems));
       break;
     case 'view':
-      add(mi('기본', () => setView('normal'), { check: view === 'normal' }), mi('여러 슬라이드', () => setView('sorter'), { check: view === 'sorter' }), hr(),
+      add(mi('집중 모드', () => setFocusMode(!focusMode), { check: focusMode, key: 'F11' }), hr(),
+        mi('기본', () => setView('normal'), { check: view === 'normal' }), mi('여러 슬라이드', () => setView('sorter'), { check: view === 'sorter' }), hr(),
         mi('도구 모음', () => setToolbarHidden(!toolbarHidden), { check: !toolbarHidden, key: 'Ctrl+F1' }),
         mi('슬라이드 노트', CMD.toggleNotes, { check: showNotes }),
         mi('눈금선', () => { showGrid = !showGrid; renderStage(); }, { check: showGrid }),
@@ -1745,6 +1748,22 @@ function closeSettings(ok) {
   if ($('setDoc').checked && !tplMode) change(() => doc.slides.forEach((s) => applyDefaultsToEls(s.elements)));
   else renderAll();
   toast(`기본 글자 크기: 제목 ${DEF.title}, 본문 ${DEF.body}`);
+}
+
+// ---------- 집중 모드 (스크리브너처럼 슬라이드만 크게) ----------
+function setFocusMode(on) {
+  if (on === focusMode) return;
+  focusMode = on;
+  closePopup();
+  document.body.classList.toggle('focus-mode', on);
+  document.body.classList.remove('focus-reveal');
+  if (on && view !== 'normal') setView('normal');
+  window.api.setFullScreen(on);
+  zoomMode = 'fit';
+  updateStatus();
+  setTimeout(() => { applyZoom(); drawSelection(); }, 60);
+  setTimeout(() => { applyZoom(); drawSelection(); }, 400);   // 전체 화면 전환이 끝난 뒤 한 번 더 맞춤
+  if (on) toast('집중 모드: 마우스를 맨 위로 올리면 도구 모음이 나와요. F11 또는 Esc로 나가요');
 }
 
 // 글 한 줄 입력 창 (Electron은 prompt()를 지원하지 않음)
@@ -1974,6 +1993,12 @@ function setupEvents() {
   sh.addEventListener('contextmenu', (e) => { e.preventDefault(); showPrev(); });
   sh.addEventListener('wheel', (e) => (e.deltaY > 0 ? showNext() : showPrev()));
 
+  addEventListener('mousemove', (e) => {
+    if (!focusMode) return;
+    const b = document.body, tb = $('toolbar');
+    if (e.clientY < 10) b.classList.add('focus-reveal');
+    else if (b.classList.contains('focus-reveal') && e.clientY > tb.offsetHeight + 40 && $('popup').classList.contains('hidden')) b.classList.remove('focus-reveal');
+  });
   addEventListener('resize', () => {
     if (show) $('showStage').querySelectorAll('.show-layer').forEach(layoutShowLayer);
     if (zoomMode === 'fit') { applyZoom(); drawSelection(); }
@@ -1991,6 +2016,7 @@ function onKey(e) {
   if (!$('backstage').classList.contains('hidden')) { if (k === 'Escape') closeBackstage(); return; }
   if (!$('popup').classList.contains('hidden') && k === 'Escape') { closePopup(); return; }
   if (k === 'F5') { e.preventDefault(); return startShow(e.shiftKey); }
+  if (k === 'F11' || (ctrl && e.shiftKey && lk === 'f')) { e.preventDefault(); return setFocusMode(!focusMode); }
   if (ctrl && k === 'F1') { e.preventDefault(); return setToolbarHidden(!toolbarHidden); }
   if (k === 'Escape' && tplMode && !editing && !sel.length && !insertMode) { exitTemplateMode(); return; }
   if (ctrl && lk === 's') { e.preventDefault(); return save(e.shiftKey); }
@@ -2026,7 +2052,7 @@ function onKey(e) {
     if (k.startsWith('Arrow') && sel.length) { e.preventDefault(); nudge(k === 'ArrowLeft' ? -1 : k === 'ArrowRight' ? 1 : 0, k === 'ArrowUp' ? -1 : k === 'ArrowDown' ? 1 : 0); }
     return;
   }
-  if (k === 'Escape') { if (insertMode) setInsertMode(null); else { sel = []; drawSelection(); updateRibbon(); } return; }
+  if (k === 'Escape') { if (insertMode) setInsertMode(null); else if (!sel.length && focusMode) setFocusMode(false); else { sel = []; drawSelection(); updateRibbon(); } return; }
   if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); if (sel.length) deleteSel(); else if (focusArea === 'thumbs') deleteSlide(); return; }
   if (k.startsWith('Arrow')) {
     e.preventDefault();
@@ -2079,5 +2105,5 @@ window.SM = {
   doc: () => doc, cur: () => cur, sel: () => sel, editing: () => editing,
   exportPptx, exportPdf, buildPptx: () => buildPptx(doc, docName()),
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
-  loadDoc, setView, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
+  loadDoc, setView, setFocusMode, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
 };

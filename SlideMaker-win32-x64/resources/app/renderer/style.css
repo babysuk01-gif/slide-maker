@@ -261,3 +261,16 @@ body.tpl-mode #notesBox { display: none; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .set-row input { width: 90px; height: 30px; border: 1px solid var(--line-2); border-radius: 4px; padding: 0 8px; user-select: text; }
 .set-chk { display: flex; align-items: center; gap: 6px; }
+
+/* 집중 모드: 슬라이드만 크게, 나머지는 숨김 (마우스를 맨 위로 올리면 도구 모음) */
+.focus-info, .focus-exit { display: none; }
+body.focus-mode .titlebar, body.focus-mode .thumbs, body.focus-mode #notesBox, body.focus-mode footer.status, body.focus-mode #tplBar { display: none !important; }
+body.focus-mode .workspace { margin-top: 0; }
+body.focus-mode .stage-wrap { background: #34363a; margin-right: 0; border-radius: 0; }
+body.focus-mode .stage { box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+body.focus-mode #toolbar { position: fixed; left: 0; right: 0; top: 0; z-index: 300; transform: translateY(-100%); transition: transform .18s ease; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
+body.focus-mode.focus-reveal #toolbar { transform: none; }
+body.focus-mode #toolbar.hidden { display: flex !important; }
+body.focus-mode .focus-info { display: block; position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); color: rgba(255,255,255,.4); font-size: 12px; pointer-events: none; z-index: 5; }
+body.focus-mode .focus-exit { display: inline-flex; position: fixed; right: 14px; bottom: 10px; z-index: 5; color: rgba(255,255,255,.45); font-size: 12px; }
+body.focus-mode .focus-exit:hover { color: #fff; background: rgba(255,255,255,.1); }
