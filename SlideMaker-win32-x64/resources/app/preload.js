@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('api', {
   openPath: call('open-path'),
   autosaveRead: call('autosave-read'),
   autosaveWrite: call('autosave-write'),
+  layoutsRead: call('layouts-read'),
+  layoutsWrite: call('layouts-write'),
   clipboardRead: call('clipboard-read'),
   clipboardWrite: call('clipboard-write'),
   setFullScreen: call('set-fullscreen'),

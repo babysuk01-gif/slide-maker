@@ -54,6 +54,9 @@ const ICONS = {
   normal: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M8 4v16"/>',
   sorter: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>',
   fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  marker: '<path d="M4 20h7"/><path d="M14.5 4.5l5 5L11 18H6v-5z"/>',
+  minus: '<path d="M4 12h16"/>',
+  shapes: '<rect x="3" y="11" width="9" height="9"/><circle cx="16" cy="8" r="5"/>',
   notes: '<path d="M5 3h10l4 4v14H5z"/><path d="M8 11h8M8 15h6"/>',
 };
 const ic = (n) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
@@ -63,7 +66,8 @@ function shapeIcon(kind) {
   return `<svg viewBox="0 0 18 16"><path d="${shapePath(kind, 18, 16)}" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`;
 }
 
-// ---------- 레이아웃 ----------
+// ---------- 슬라이드 템플릿 (새 슬라이드를 만들 때 쓰는 모양, 사용자가 고칠 수 있음) ----------
+const BUILTIN = [['title', '제목 슬라이드'], ['titleContent', '제목 및 내용'], ['section', '구역 머리글'], ['twoContent', '콘텐츠 2개'], ['titleOnly', '제목만'], ['blank', '빈 화면']];
 const LAYOUTS = [['title', '제목 슬라이드'], ['titleContent', '제목 및 내용'], ['section', '구역 머리글'], ['twoContent', '콘텐츠 2개'], ['titleOnly', '제목만'], ['blank', '빈 화면']];
 function layoutEls(kind, W, H) {
   const T = (x, y, w, h, extra) => ({ id: uid(), type: 'text', x: round(x * W), y: round(y * H), w: round(w * W), h: round(h * H), rot: 0, html: '', ...extra });
@@ -85,10 +89,34 @@ function layoutEls(kind, W, H) {
     default: return [];
   }
 }
-const makeSlide = (d, kind) => ({ id: uid(), layout: kind, bg: null, notes: '', hidden: false, transition: { type: 'none', dur: 0.7 }, elements: layoutEls(kind, d.w, d.h) });
+function defaultTemplates() {
+  return { w: 960, h: 540, slides: BUILTIN.map(([id, name]) => ({ id, name, bg: null, elements: layoutEls(id, 960, 540) })) };
+}
+let templates = defaultTemplates();
+// 다른 크기 슬라이드에 맞게 같은 비율로 줄이고 가운데로
+function fitEls(els, fw, fh, tw, th) {
+  if (fw === tw && fh === th) return els;
+  const f = Math.min(tw / fw, th / fh), ox = (tw - fw * f) / 2, oy = (th - fh * f) / 2;
+  for (const el of els) {
+    el.x = round(el.x * f + ox); el.y = round(el.y * f + oy); el.w = round(el.w * f); el.h = round(el.h * f);
+    if (el.size) el.size = round(el.size * f);
+    if (el.strokeW) el.strokeW = round(el.strokeW * f);
+  }
+  return els;
+}
+const tplById = (id) => templates.slides.find((t) => t.id === id);
+// 템플릿의 개체 → 새 슬라이드용 (개체 틀이 아닌 꾸밈 개체는 tpl 표시 → 레이아웃을 바꿀 때 함께 바뀜)
+function tplElements(t, d) {
+  const els = clone(t.elements).map((e) => { const n = { ...e, id: uid() }; if (!n.ph) n.tpl = true; return n; });
+  return fitEls(els, templates.w, templates.h, d.w, d.h);
+}
+function makeSlide(d, id) {
+  const t = tplById(id) || templates.slides[0];
+  return { id: uid(), layout: t.id, bg: t.bg || null, notes: '', hidden: false, transition: clone(t.transition || { type: 'none', dur: 0.7 }), elements: tplElements(t, d) };
+}
 function newDocObj(themeId = 'basic', w = 960, h = 540) {
   const d = { v: 1, w, h, theme: themeId, slides: [] };
-  d.slides.push(makeSlide(d, 'title'));
+  d.slides.push(makeSlide(d, templates.slides[0].id));
   return d;
 }
 
@@ -100,6 +128,7 @@ let undoStack = [], redoStack = [];
 let zoomMode = 'fit', zoom = 1;
 let insertMode = null, view = 'normal', focusArea = 'stage';
 let showGrid = false, guidesOn = true, savedRange = null, show = null;
+let tplMode = null, showNotes = true, toolbarHidden = false, openMenuName = null;
 
 const S = () => doc.slides[cur];
 const findEl = (id) => S().elements.find((e) => e.id === id);
@@ -206,12 +235,12 @@ function makeThumb(s, i) {
   const t = document.createElement('div');
   t.className = 'thumb' + (i === cur ? ' cur' : '') + (s.hidden ? ' hidden-slide' : '');
   t.dataset.i = i; t.draggable = true;
-  t.innerHTML = `<div class="tnum">${i + 1}${s.hidden ? '<span class="hid">숨김</span>' : ''}</div>`;
+  t.innerHTML = tplMode ? `<div class="tnum tname">${esc(s.name || '템플릿')}</div>` : `<div class="tnum">${i + 1}${s.hidden ? '<span class="hid">숨김</span>' : ''}</div>`;
   const f = document.createElement('div');
   f.className = 'frame';
   const tw = thumbWidth(), sc = tw / doc.w;
   f.style.width = tw + 'px'; f.style.height = doc.h * sc + 'px';
-  const r = renderSlide(doc, s, { index: i });
+  const r = renderSlide(doc, s, { index: i, showPlaceholders: !!tplMode });
   r.style.transform = `scale(${sc})`;
   f.appendChild(r);
   t.appendChild(f);
@@ -231,54 +260,58 @@ function scheduleThumb() {
   }, 200);
 }
 
-function updateStatus() { $('stSlide').textContent = `슬라이드 ${cur + 1}/${doc.slides.length}`; }
+function updateStatus() { $('stSlide').textContent = tplMode ? `템플릿 ${cur + 1}/${doc.slides.length}` : `슬라이드 ${cur + 1}/${doc.slides.length}`; }
 const docName = () => (filePath ? filePath.split(/[\\/]/).pop().replace(/\.slides$/i, '') : '프레젠테이션1');
 function updateTitle() {
+  if (tplMode) {
+    $('docName').textContent = '슬라이드 템플릿 편집';
+    $('dirtyMark').textContent = '· 자동 저장됨';
+    document.title = '슬라이드 템플릿 편집 - 슬라이드 메이커';
+    return;
+  }
   $('docName').textContent = docName();
   $('dirtyMark').textContent = !filePath ? '· 자동 보관됨 (파일로 남기려면 Ctrl+S)' : dirty || savingNow ? '· 저장 중…' : '· 저장됨';
   document.title = `${docName()} - 슬라이드 메이커`;
 }
 
-// ---------- 리본 상태 ----------
+// ---------- 도구 모음 상태 ----------
 function updateRibbon() {
   const els = textTargets();
   const el = els[0];
   let face = el ? fontOf(doc, el) : theme(doc).bodyFont;
   let size = el ? el.size || 18 : '';
-  if (editing && savedRange) {
-    const n = savedRange.startContainer;
-    const pe = n.nodeType === 1 ? n : n.parentElement;
-    if (pe && pe.isConnected) {
-      const cs = getComputedStyle(pe);
-      face = cs.fontFamily.split(',')[0].replace(/["']/g, '').trim();
-      size = round(parseFloat(cs.fontSize));
-    }
+  let probe = null, bold = false;
+  if (editing && savedRange) { const n = savedRange.startContainer; probe = n.nodeType === 1 ? n : n.parentElement; }
+  else if (el) {
+    const inner = nodeOf(el.id)?.querySelector('.txt-inner');
+    const tn = inner && document.createTreeWalker(inner, NodeFilter.SHOW_TEXT).nextNode();
+    probe = tn ? tn.parentElement : null;
+  }
+  if (probe && probe.isConnected) {
+    const cs = getComputedStyle(probe);
+    bold = cs.fontWeight === 'bold' || +cs.fontWeight >= 600;
+    if (editing) { face = cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(); size = round(parseFloat(cs.fontSize)); }
   }
   const fs = $('fontSel');
   if (![...fs.options].some((o) => o.value === face)) fs.add(new Option(face, face));
   fs.value = face;
   if (document.activeElement !== $('sizeSel')) $('sizeSel').value = size;
+  $('weightSel').value = bold ? 'bold' : 'normal';
+  if (document.activeElement !== $('spacingInput')) $('spacingInput').value = el ? el.spacing || 1 : '';
   const tog = (cmd, arg, on) => document.querySelectorAll(`[data-cmd="${cmd}"]${arg ? `[data-arg="${arg}"]` : ''}`).forEach((b) => b.classList.toggle('on', !!on));
   for (const a of ['left', 'center', 'right', 'justify']) tog('align', a, el && (el.align || 'left') === a);
-  for (const a of ['top', 'middle', 'bottom']) tog('valign', a, el && (el.valign || 'top') === a);
   for (const a of ['bullet', 'number']) tog('list', a, el && el.list === a);
   for (const c of ['bold', 'italic', 'underline', 'strikeThrough']) {
-    let on = false;
+    let on = c === 'bold' ? bold && !!el : false;
     if (editing) try { on = document.queryCommandState(c); } catch {}
     tog(c, null, on);
   }
-  const first = selEls()[0];
   $('fontColorBtn').querySelector('.bar').style.background = el ? textColor(doc, el) : '#C00000';
-  $('fillBtn').querySelector('.bar').style.background = first ? fillOf(doc, first) || 'transparent' : theme(doc).accent;
-  $('strokeBtn').querySelector('.bar').style.background = first ? strokeOf(doc, first) || 'transparent' : shade(theme(doc).accent, -0.25);
-  tog('toggleHidden', null, S().hidden);
-  document.querySelectorAll('#transGallery button').forEach((b) => b.classList.toggle('on', b.dataset.t === (S().transition?.type || 'none')));
-  if (document.activeElement !== $('transDur')) $('transDur').value = S().transition?.dur ?? 0.7;
-  document.querySelectorAll('#themeGallery .theme-card').forEach((c) => c.classList.toggle('on', c.dataset.t === doc.theme));
   tog('viewNormal', null, view === 'normal');
   tog('viewSorter', null, view === 'sorter');
-  document.querySelectorAll('[data-shape]').forEach((b) => b.classList.toggle('on', insertMode?.shape === b.dataset.shape));
   tog('insertText', null, insertMode?.type === 'text');
+  tog('insertLine', null, insertMode?.shape === 'line');
+  tog('shapesMenu', null, insertMode?.type === 'shape' && insertMode.shape !== 'line');
 }
 
 // ---------- 글자 편집 ----------
@@ -410,15 +443,15 @@ function stripInline(html, prop) {
   return d.innerHTML;
 }
 
-function inlineCmd(cmd) {
-  if (editing) { restoreRange(); exec(cmd); afterInlineEdit(); return; }
+function inlineCmd(cmd, force) {
+  if (editing) { restoreRange(); if (force === undefined || document.queryCommandState(cmd) !== force) exec(cmd); afterInlineEdit(); return; }
   const els = textTargets().filter((e) => e.type !== 'table' && !e.field);
   if (!els.length) return;
   pushUndo();
   let state = null;
   for (const el of els) wholeText(el, () => {
     const now = document.queryCommandState(cmd);
-    if (state === null) state = !now;
+    if (state === null) state = force ?? !now;
     if (now !== state) exec(cmd);
   });
   markDirty(); renderAll();
@@ -469,6 +502,34 @@ function clearFormat() {
     if (isEmptyHtml(el.html)) el.html = '';
     el.color = null; el.font = null;
   }));
+}
+const setBold = (on) => inlineCmd('bold', on);
+function setHighlight(c) {
+  const val = !c || c === 'none' ? 'transparent' : c;
+  if (editing) { restoreRange(); exec('hiliteColor', val); afterInlineEdit(); return; }
+  const els = textTargets().filter((e) => e.type !== 'table' && !e.field);
+  if (!els.length) return;
+  pushUndo();
+  for (const el of els) wholeText(el, () => exec('hiliteColor', val));
+  markDirty(); renderAll();
+}
+const TEXT_STYLES = [
+  ['큰 제목', { size: 44, bold: true }], ['제목', { size: 32, bold: true }], ['부제목', { size: 24, bold: false }],
+  ['본문', { size: 18, bold: false }], ['작은 글씨', { size: 14, bold: false }], ['강조', { size: 20, bold: true, accent: true }],
+];
+function applyTextStyle(i) {
+  const st = TEXT_STYLES[i]?.[1]; if (!st) return;
+  if (editing) finishEdit();
+  const els = textTargets().filter((e) => e.type !== 'table' && !e.field);
+  if (!els.length) { toast('먼저 글 상자를 선택하세요'); return; }
+  pushUndo();
+  for (const el of els) {
+    wholeText(el, () => { if (document.queryCommandState('bold') !== st.bold) exec('bold'); });
+    el.size = st.size;
+    el.html = stripInline(stripInline(el.html, 'font-size'), 'color');
+    el.color = st.accent ? theme(doc).accent : null;
+  }
+  markDirty(); renderAll();
 }
 const setProp = (prop, val) => { const els = textTargets(); if (els.length) change(() => els.forEach((el) => (el[prop] = val))); };
 
@@ -774,12 +835,19 @@ function goSlide(i) {
 }
 function addSlide(kind) {
   if (editing) finishEdit(true);
-  if (!kind) kind = S().layout === 'title' || !S().layout ? 'titleContent' : S().layout;
+  if (tplMode) {
+    change(() => { doc.slides.splice(cur + 1, 0, { id: uid(), name: '새 템플릿 ' + (doc.slides.length + 1), bg: null, elements: [] }); cur++; sel = []; });
+    return;
+  }
+  if (!kind) {
+    const L = S().layout, first = templates.slides[0];
+    kind = !L || L === first.id || !tplById(L) ? (templates.slides[1] || first).id : L;
+  }
   change(() => { doc.slides.splice(cur + 1, 0, makeSlide(doc, kind)); cur++; sel = []; });
 }
 function dupSlide() {
   if (editing) finishEdit(true);
-  change(() => { const s = clone(S()); s.id = uid(); s.elements.forEach((e) => (e.id = uid())); doc.slides.splice(cur + 1, 0, s); cur++; sel = []; });
+  change(() => { const s = clone(S()); s.id = uid(); if (tplMode) s.name = (s.name || '템플릿') + ' 복사'; s.elements.forEach((e) => (e.id = uid())); doc.slides.splice(cur + 1, 0, s); cur++; sel = []; });
 }
 function deleteSlide() {
   if (editing) finishEdit(true);
@@ -793,17 +861,20 @@ function moveSlide(from, to) {
 }
 function applyLayout(kind) {
   if (editing) finishEdit(true);
+  const t = tplById(kind);
+  if (!t || tplMode) return;
   change(() => {
     const s = S();
-    const old = s.elements.filter((e) => e.ph), others = s.elements.filter((e) => !e.ph);
-    const fresh = layoutEls(kind, doc.w, doc.h);
+    const old = s.elements.filter((e) => e.ph), others = s.elements.filter((e) => !e.ph && !e.tpl);
+    const fresh = tplElements(t, doc);
     const oldT = old.find((e) => e.role === 'title'), oldB = old.filter((e) => e.role !== 'title');
-    const newT = fresh.find((e) => e.role === 'title'), newB = fresh.filter((e) => e.role !== 'title');
+    const newT = fresh.find((e) => e.ph && e.role === 'title'), newB = fresh.filter((e) => e.ph && e.role !== 'title');
     const used = new Set();
     if (oldT && newT) { newT.html = oldT.html; used.add(oldT); }
     newB.forEach((nb, i) => { if (oldB[i]) { nb.html = oldB[i].html; used.add(oldB[i]); } });
     const leftovers = old.filter((e) => !used.has(e) && !isEmptyHtml(e.html)).map((e) => { const c = { ...e }; delete c.ph; return c; });
     s.layout = kind;
+    if (t.bg) s.bg = t.bg;
     s.elements = [...fresh, ...others, ...leftovers];
     sel = [];
   });
@@ -862,8 +933,9 @@ async function paste() {
 }
 
 // ---------- 팝업 메뉴 ----------
-function openPopup(anchor, build, at) {
-  const p = $('popup');
+function openPopup(anchor, build, at, id = 'popup') {
+  const p = $(id);
+  if (id === 'popup') closePopup2();
   p.innerHTML = '';
   build(p);
   p.classList.remove('hidden');
@@ -871,16 +943,38 @@ function openPopup(anchor, build, at) {
   if (at) { ({ x, y } = at); top = y; }
   else { const r = anchor.getBoundingClientRect(); x = r.left; y = r.bottom + 2; top = r.top; }
   const pw = p.offsetWidth, ph = p.offsetHeight;
+  if (at?.flipX != null && x + pw > innerWidth - 4) x = at.flipX - pw + 2;
   p.style.left = clamp(x, 4, innerWidth - pw - 4) + 'px';
-  p.style.top = (y + ph > innerHeight - 4 ? Math.max(4, top - ph - 2) : y) + 'px';
+  p.style.top = (y + ph > innerHeight - 4 ? Math.max(4, at?.flipX != null ? innerHeight - ph - 4 : top - ph - 2) : y) + 'px';
 }
-function closePopup() { $('popup').classList.add('hidden'); }
+function closePopup() {
+  $('popup').classList.add('hidden'); closePopup2();
+  openMenuName = null;
+  document.querySelectorAll('.mb-item.open').forEach((x) => x.classList.remove('open'));
+}
+function closePopup2() { $('popup2').classList.add('hidden'); document.querySelectorAll('#popup .mi.sub.open').forEach((x) => x.classList.remove('open')); }
 function mi(label, fn, o = {}) {
   const b = document.createElement('button');
   b.className = 'mi' + (o.on ? ' on' : '');
-  b.innerHTML = `<span>${label}</span>` + (o.key ? `<span class="key">${o.key}</span>` : '');
+  b.innerHTML = `<span class="ck">${o.check ? '✓' : ''}</span><span>${label}</span>` + (o.key ? `<span class="key">${o.key}</span>` : '');
   if (o.disabled) b.disabled = true;
   b.onclick = () => { closePopup(); fn(); };
+  b.onmouseenter = () => { if (!b.closest('#popup2')) closePopup2(); };
+  return b;
+}
+// 하위 메뉴: 마우스를 올리면 옆에 열림
+function sub(label, build) {
+  const b = document.createElement('button');
+  b.className = 'mi sub';
+  b.innerHTML = `<span class="ck"></span><span>${label}</span><span class="key">▸</span>`;
+  const open = () => {
+    if (b.classList.contains('open') && !$('popup2').classList.contains('hidden')) return;
+    const r = b.getBoundingClientRect();
+    openPopup(null, build, { x: r.right - 2, y: r.top - 5, flipX: r.left }, 'popup2');
+    b.parentElement.querySelectorAll('.mi.sub.open').forEach((x) => x.classList.remove('open'));
+    b.classList.add('open');
+  };
+  b.onmouseenter = open; b.onclick = open;
   return b;
 }
 const hr = () => document.createElement('hr');
@@ -889,58 +983,131 @@ const ptitle = (t) => { const d = document.createElement('div'); d.className = '
 const BASE = ['#000000', '#FFFFFF', '#44546A', '#E7E6E6', '#4472C4', '#ED7D31', '#A5A5A5', '#FFC000', '#5B9BD5', '#70AD47'];
 const STD = ['#C00000', '#FF0000', '#FFC000', '#FFFF00', '#92D050', '#00B050', '#00B0F0', '#0070C0', '#002060', '#7030A0'];
 let colorInput = null;
-function colorMenu(anchor, onPick, o = {}) {
-  openPopup(anchor, (p) => {
-    const sw = (colors) => {
-      const g = document.createElement('div'); g.className = 'swatches';
-      for (const c of colors) {
-        const b = document.createElement('button'); b.className = 'swatch'; b.style.background = c; b.title = c;
-        b.onclick = () => { closePopup(); onPick(c); };
-        g.appendChild(b);
-      }
-      p.appendChild(g);
-    };
-    const t = theme(doc);
-    p.appendChild(ptitle('테마 색'));
-    sw([t.bg, t.title, t.text, t.accent, shade(t.accent, 0.5), shade(t.accent, -0.4), BASE[4], BASE[5], BASE[7], BASE[9]]);
-    sw(BASE);
-    for (const a of [0.8, 0.6, 0.4, -0.25, -0.5]) sw(BASE.map((c) => (c === '#000000' && a > 0 ? shade(c, a * 0.6) : c === '#FFFFFF' && a > 0 ? shade(c, -a * 0.3) : shade(c, a))));
-    p.appendChild(ptitle('표준 색'));
-    sw(STD);
-    p.appendChild(hr());
-    if (o.none) p.appendChild(mi(o.none, () => onPick('none')));
-    if (o.auto) p.appendChild(mi(o.auto, () => onPick(null)));
-    p.appendChild(mi('다른 색…', () => {
-      if (!colorInput) { colorInput = document.createElement('input'); colorInput.type = 'color'; colorInput.style.cssText = 'position:fixed;left:-100px;top:0'; document.body.appendChild(colorInput); }
-      colorInput.onchange = () => onPick(colorInput.value.toUpperCase());
-      colorInput.click();
-    }));
-    if (o.bottom) o.bottom(p);
-  });
+function colorMenu(anchor, onPick, o = {}) { openPopup(anchor, (p) => colorItems(p, onPick, o)); }
+function colorItems(p, onPick, o = {}) {
+  const sw = (colors) => {
+    const g = document.createElement('div'); g.className = 'swatches';
+    for (const c of colors) {
+      const b = document.createElement('button'); b.className = 'swatch'; b.style.background = c; b.title = c;
+      b.onclick = () => { closePopup(); onPick(c); };
+      g.appendChild(b);
+    }
+    p.appendChild(g);
+  };
+  const t = theme(doc);
+  p.appendChild(ptitle('테마 색'));
+  sw([t.bg, t.title, t.text, t.accent, shade(t.accent, 0.5), shade(t.accent, -0.4), BASE[4], BASE[5], BASE[7], BASE[9]]);
+  sw(BASE);
+  for (const a of [0.8, 0.6, 0.4, -0.25, -0.5]) sw(BASE.map((c) => (c === '#000000' && a > 0 ? shade(c, a * 0.6) : c === '#FFFFFF' && a > 0 ? shade(c, -a * 0.3) : shade(c, a))));
+  p.appendChild(ptitle('표준 색'));
+  sw(STD);
+  p.appendChild(hr());
+  if (o.none) p.appendChild(mi(o.none, () => onPick('none')));
+  if (o.auto) p.appendChild(mi(o.auto, () => onPick(null)));
+  p.appendChild(mi('다른 색…', () => {
+    if (!colorInput) { colorInput = document.createElement('input'); colorInput.type = 'color'; colorInput.style.cssText = 'position:fixed;left:-100px;top:0'; document.body.appendChild(colorInput); }
+    colorInput.onchange = () => onPick(colorInput.value.toUpperCase());
+    colorInput.click();
+  }));
+  if (o.bottom) o.bottom(p);
 }
 
-function layoutCard(kind, label, fn) {
-  const b = document.createElement('button');
-  b.className = 'layout-card';
-  const f = document.createElement('div'); f.className = 'lc-frame';
-  for (const e of layoutEls(kind, 104, 58)) {
-    const i = document.createElement('i');
-    Object.assign(i.style, { left: e.x + 'px', top: e.y + 'px', width: e.w + 'px', height: e.h + 'px', background: e.role === 'title' ? '#bdbbb8' : '#e3e1df' });
-    f.appendChild(i);
+// 템플릿 목록 (실제 모양 미리 보기)
+function layoutGrid(p, fn) {
+  p.appendChild(ptitle('슬라이드 템플릿'));
+  const g = document.createElement('div'); g.className = 'layout-grid';
+  const d = { w: templates.w, h: templates.h, theme: doc.theme };
+  const sc = 104 / d.w;
+  for (const t of templates.slides) {
+    const b = document.createElement('button');
+    b.className = 'layout-card';
+    const f = document.createElement('div'); f.className = 'lc-frame';
+    f.style.height = d.h * sc + 'px';
+    const r = renderSlide(d, t, { showPlaceholders: true });
+    Object.assign(r.style, { transform: `scale(${sc})`, transformOrigin: '0 0', position: 'absolute', left: '0', top: '0' });
+    f.appendChild(r);
+    b.appendChild(f);
+    b.insertAdjacentHTML('beforeend', `<span>${esc(t.name || '')}</span>`);
+    b.onclick = () => { closePopup(); fn(t.id); };
+    b.onmouseenter = () => { if (!b.closest('#popup2')) closePopup2(); };
+    g.appendChild(b);
   }
-  b.appendChild(f);
-  b.insertAdjacentHTML('beforeend', `<span>${label}</span>`);
-  b.onclick = () => { closePopup(); fn(); };
-  return b;
+  p.appendChild(g);
+  if (!tplMode) { p.appendChild(hr()); p.appendChild(mi('슬라이드 템플릿 편집…', enterTemplateMode)); }
 }
-function layoutMenu(anchor, fn, at) {
-  openPopup(anchor, (p) => {
-    p.appendChild(ptitle('레이아웃'));
-    const g = document.createElement('div'); g.className = 'layout-grid';
-    for (const [k, l] of LAYOUTS) g.appendChild(layoutCard(k, l, () => fn(k)));
-    p.appendChild(g);
-  }, at);
+function tableGrid(p) {
+  const t = ptitle('표 삽입'); p.appendChild(t);
+  const g = document.createElement('div'); g.className = 'table-grid';
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 10; c++) {
+    const s = document.createElement('span'); s.dataset.r = r; s.dataset.c = c;
+    s.onmouseenter = () => { g.querySelectorAll('span').forEach((x) => x.classList.toggle('on', +x.dataset.r <= r && +x.dataset.c <= c)); t.textContent = `표 ${c + 1}×${r + 1}`; };
+    s.onclick = () => { closePopup(); insertTable(r + 1, c + 1); };
+    g.appendChild(s);
+  }
+  p.appendChild(g);
 }
+function shapeGrid(p) {
+  p.appendChild(ptitle('도형 (고른 뒤 슬라이드에 끌어서 그리기)'));
+  const g = document.createElement('div'); g.className = 'shape-grid';
+  for (const [k, l] of SHAPES) {
+    const b = document.createElement('button');
+    b.innerHTML = shapeIcon(k); b.title = l;
+    b.onclick = () => { closePopup(); setInsertMode({ type: 'shape', shape: k }); };
+    g.appendChild(b);
+  }
+  p.appendChild(g);
+}
+function arrangeItems(p) {
+  const none = !sel.length;
+  p.appendChild(ptitle('개체 순서'));
+  p.appendChild(mi('맨 앞으로 가져오기', () => arrange('front'), { disabled: none }));
+  p.appendChild(mi('앞으로 가져오기', () => arrange('forward'), { disabled: none }));
+  p.appendChild(mi('뒤로 보내기', () => arrange('backward'), { disabled: none }));
+  p.appendChild(mi('맨 뒤로 보내기', () => arrange('back'), { disabled: none }));
+  p.appendChild(ptitle(sel.length > 1 ? '맞춤 (선택한 개체끼리)' : '맞춤 (슬라이드에)'));
+  for (const [op, l] of [['left', '왼쪽 맞춤'], ['hcenter', '가운데 맞춤'], ['right', '오른쪽 맞춤'], ['top', '위쪽 맞춤'], ['vmiddle', '중간 맞춤'], ['bottom', '아래쪽 맞춤']]) p.appendChild(mi(l, () => arrange(op), { disabled: none }));
+  p.appendChild(mi('가로 간격 동일하게', () => arrange('distH'), { disabled: sel.length < 3 }));
+  p.appendChild(mi('세로 간격 동일하게', () => arrange('distV'), { disabled: sel.length < 3 }));
+  p.appendChild(ptitle('회전'));
+  p.appendChild(mi('오른쪽으로 90° 회전', () => arrange('rotR'), { disabled: none }));
+  p.appendChild(mi('왼쪽으로 90° 회전', () => arrange('rotL'), { disabled: none }));
+}
+function strokeWItems(p) {
+  const cw = selEls()[0]?.strokeW;
+  p.appendChild(ptitle('두께'));
+  for (const v of [0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6]) {
+    p.appendChild(mi(`<span style="display:inline-block;width:60px;border-top:${Math.max(v, 0.5) * 1.3}px solid #333;vertical-align:middle"></span> ${v}pt`,
+      () => { if (sel.length) change(() => selEls().forEach((el) => { el.strokeW = v; if (el.stroke === 'none') el.stroke = null; })); }, { check: v === cw }));
+  }
+  p.appendChild(hr());
+  const dashed = selEls()[0]?.dash;
+  p.appendChild(mi(dashed ? '실선으로' : '점선으로', () => { if (sel.length) change(() => selEls().forEach((el) => (el.dash = !dashed))); }));
+}
+function valignItems(p) {
+  const v0 = textTargets()[0]?.valign || 'top';
+  for (const [v, l] of [['top', '위쪽 맞춤'], ['middle', '가운데 맞춤'], ['bottom', '아래쪽 맞춤']]) p.appendChild(mi(l, () => setProp('valign', v), { check: v === v0 }));
+}
+function spacingItems(p) {
+  const v0 = textTargets()[0]?.spacing || 1;
+  for (const v of [1, 1.15, 1.5, 2, 2.5, 3]) p.appendChild(mi(String(v), () => setProp('spacing', v), { check: v === v0 }));
+}
+function transItems(p) {
+  const t0 = S().transition || { type: 'none', dur: 0.7 };
+  for (const [k, l] of TRANSITIONS) p.appendChild(mi(l, () => { change(() => (S().transition = { type: k, dur: t0.dur ?? 0.7 })); if (k !== 'none') previewTransition(); }, { check: t0.type === k }));
+  p.appendChild(hr());
+  p.appendChild(mi(`기간: ${t0.dur ?? 0.7}초…`, async () => {
+    const v = await askText('화면 전환 기간 (초)', String(t0.dur ?? 0.7));
+    if (v != null && +v > 0) change(() => (S().transition = { ...(S().transition || { type: 'none' }), dur: clamp(+v, 0.1, 10) }));
+  }));
+  p.appendChild(mi('미리 보기', previewTransition));
+  p.appendChild(mi('모든 슬라이드에 적용', CMD.transAll));
+}
+function phItems(p) {
+  p.appendChild(mi('제목 개체 틀', () => addPlaceholder('title')));
+  p.appendChild(mi('본문 개체 틀 (글머리 기호)', () => addPlaceholder('body')));
+  p.appendChild(mi('텍스트 개체 틀', () => addPlaceholder('text')));
+}
+function layoutMenu(anchor, fn, at) { openPopup(anchor, (p) => layoutGrid(p, fn), at); }
 
 function elementMenu(x, y, td) {
   const el = selEls()[0];
@@ -968,10 +1135,16 @@ function elementMenu(x, y, td) {
         const img = nodeOf(el.id)?.querySelector('img'); if (!img) return;
         el.h = round(el.w * (img.naturalHeight / img.naturalWidth));
       })));
-      p.appendChild(mi('투명도…', () => {
-        const v = prompt('투명도 (0 = 불투명, 100 = 완전히 투명)', Math.round((1 - (el.opacity ?? 1)) * 100));
+      p.appendChild(mi('투명도…', async () => {
+        const v = await askText('투명도 (0 = 불투명, 100 = 완전히 투명)', String(Math.round((1 - (el.opacity ?? 1)) * 100)));
         if (v != null && !isNaN(+v)) change(() => (el.opacity = clamp(1 - +v / 100, 0, 1)));
       }));
+      p.appendChild(hr());
+    }
+    if (tplMode && el && el.type === 'text' && sel.length === 1) {
+      p.appendChild(mi(el.ph ? '개체 틀 해제 (그냥 글 상자로)' : '개체 틀로 지정', () => togglePlaceholder(el)));
+      if (el.ph) p.appendChild(mi('안내 문구 바꾸기…', () => editPlaceholderHint(el)));
+      if (el.ph) p.appendChild(mi('제목 개체 틀', () => change(() => { if (el.role === 'title') delete el.role; else el.role = 'title'; }), { check: el.role === 'title' }));
       p.appendChild(hr());
     }
     p.appendChild(mi('맨 앞으로 가져오기', () => arrange('front')));
@@ -980,6 +1153,13 @@ function elementMenu(x, y, td) {
 }
 function slideMenu(x, y) {
   openPopup(null, (p) => {
+    if (tplMode) {
+      p.appendChild(mi('새 템플릿', () => addSlide(), { key: 'Ctrl+N' }));
+      p.appendChild(mi('템플릿 복제', dupSlide));
+      p.appendChild(mi('템플릿 삭제', deleteSlide));
+      p.appendChild(mi('이름 바꾸기…', renameTemplate));
+      return;
+    }
     p.appendChild(mi('새 슬라이드', () => addSlide(), { key: 'Ctrl+N' }));
     p.appendChild(mi('슬라이드 복제', dupSlide));
     p.appendChild(mi('슬라이드 삭제', deleteSlide));
@@ -989,7 +1169,7 @@ function slideMenu(x, y) {
     p.appendChild(mi('붙여넣기', paste));
     p.appendChild(hr());
     p.appendChild(mi(S().hidden ? '슬라이드 숨기기 취소' : '슬라이드 숨기기', toggleHidden));
-    p.appendChild(mi('레이아웃 ▸', () => setTimeout(() => layoutMenu(null, applyLayout, { x, y }))));
+    p.appendChild(sub('레이아웃 바꾸기', (q) => layoutGrid(q, applyLayout)));
   }, { x, y });
 }
 function stageMenu(x, y) {
@@ -997,8 +1177,8 @@ function stageMenu(x, y) {
     p.appendChild(mi('붙여넣기', paste, { key: 'Ctrl+V' }));
     p.appendChild(hr());
     p.appendChild(mi('새 슬라이드', () => addSlide(), { key: 'Ctrl+N' }));
-    p.appendChild(mi('레이아웃 ▸', () => setTimeout(() => layoutMenu(null, applyLayout, { x, y }))));
-    p.appendChild(mi('눈금선 ' + (showGrid ? '끄기' : '켜기'), () => { showGrid = !showGrid; $('chkGrid').checked = showGrid; renderStage(); }));
+    if (!tplMode) p.appendChild(sub('레이아웃 바꾸기', (q) => layoutGrid(q, applyLayout)));
+    p.appendChild(mi('눈금선', () => { showGrid = !showGrid; renderStage(); }, { check: showGrid }));
   }, { x, y });
 }
 function toggleHidden() { change(() => (S().hidden = !S().hidden)); }
@@ -1133,6 +1313,7 @@ function autosaveNow() {
   clearTimeout(autoTimer);
   if (editing) syncEdit();
   lastSave = Date.now();
+  if (tplMode) { templates = { w: doc.w, h: doc.h, slides: doc.slides }; dirty = false; return saveTemplates(); }
   const no = changeNo, path = filePath, wasDirty = dirty;
   const box = JSON.stringify({ doc, filePath, cur, dirty });
   const fileText = path && wasDirty ? JSON.stringify({ app: 'SlideMaker', v: 1, doc }) : null;
@@ -1152,10 +1333,12 @@ window.beforeAppUpdate = autosaveNow;
 addEventListener('beforeunload', () => {
   try {
     if (editing) syncEdit();
+    const r = tplMode || { doc, filePath, cur, dirty };
     window.api.saveSync({
-      box: JSON.stringify({ doc, filePath, cur, dirty: dirty && !filePath }),
-      path: dirty ? filePath : null,
-      fileText: dirty && filePath ? JSON.stringify({ app: 'SlideMaker', v: 1, doc }) : null,
+      box: JSON.stringify({ doc: r.doc, filePath: r.filePath, cur: r.cur, dirty: r.dirty && !r.filePath }),
+      path: r.dirty ? r.filePath : null,
+      fileText: r.dirty && r.filePath ? JSON.stringify({ app: 'SlideMaker', v: 1, doc: r.doc }) : null,
+      layouts: tplMode ? JSON.stringify({ w: doc.w, h: doc.h, slides: doc.slides }) : null,
     });
   } catch (e) { console.error(e); }
 });
@@ -1167,6 +1350,8 @@ function recent() { try { return JSON.parse(localStorage.getItem('recent') || '[
 function addRecent(p) { localStorage.setItem('recent', JSON.stringify([p, ...recent().filter((x) => x !== p)].slice(0, 12))); }
 
 async function save(saveAs) {
+  if (tplMode && !saveAs) { autosaveNow(); toast('템플릿은 고칠 때마다 자동으로 저장돼요'); return true; }
+  exitTemplateMode();
   if (editing) finishEdit();
   const text = JSON.stringify({ app: 'SlideMaker', v: 1, doc });
   let p;
@@ -1199,21 +1384,25 @@ function loadFileText(r) {
   } catch (e) { alert('이 파일은 열 수 없어요. (' + e.message + ')'); }
 }
 async function openDoc() {
+  exitTemplateMode();
   if (!(await confirmDiscard())) return;
   const r = await window.api.fileOpen();
   if (r) loadFileText(r);
 }
 async function openRecent(p) {
+  exitTemplateMode();
   if (!(await confirmDiscard())) return;
   const r = await window.api.fileRead(p);
   if (!r) { toast('파일을 찾을 수 없어요'); localStorage.setItem('recent', JSON.stringify(recent().filter((x) => x !== p))); renderRecent(); return; }
   loadFileText(r);
 }
 async function newDocument(themeId) {
+  exitTemplateMode();
   if (!(await confirmDiscard())) return;
   loadDoc(newDocObj(themeId), null);
 }
 async function exportPptx(testPath) {
+  exitTemplateMode();
   if (editing) finishEdit();
   toast('PowerPoint 파일로 만드는 중…');
   try {
@@ -1225,6 +1414,7 @@ async function exportPptx(testPath) {
   } catch (e) { console.error(e); alert('내보내지 못했어요.\n' + e.message); }
 }
 async function exportPdf(testPath) {
+  exitTemplateMode();
   if (editing) finishEdit();
   const area = $('printArea');
   fillPrintArea(doc, area);
@@ -1286,7 +1476,7 @@ const CMD = {
   undo, redo,
   showFromStart: () => startShow(false), showFromCurrent: () => startShow(true),
   paste, cut: () => copySel(true), copy: () => copySel(false), duplicate: duplicateSel,
-  newSlideMenu: (a, btn) => layoutMenu(btn, (k) => addSlide(k)),
+  newSlideMenu: (a, btn) => { if (tplMode) return addSlide(); layoutMenu(btn, (k) => addSlide(k)); },
   layoutMenu: (a, btn) => layoutMenu(btn, applyLayout),
   dupSlide, deleteSlide,
   growFont: () => stepSize(1), shrinkFont: () => stepSize(-1),
@@ -1296,50 +1486,12 @@ const CMD = {
   list: (a) => { const el = textTargets()[0]; setProp('list', el && el.list === a ? null : a); },
   align: (a) => setProp('align', a),
   valign: (a) => setProp('valign', a),
-  spacingMenu: (a, btn) => openPopup(btn, (p) => {
-    const curSp = textTargets()[0]?.spacing || 1;
-    p.appendChild(ptitle('줄 간격'));
-    for (const v of [1, 1.15, 1.5, 2, 2.5, 3]) p.appendChild(mi(String(v), () => setProp('spacing', v), { on: v === curSp }));
-  }),
-  arrangeMenu: (a, btn) => openPopup(btn, (p) => {
-    const none = !sel.length;
-    p.appendChild(ptitle('개체 순서'));
-    p.appendChild(mi('맨 앞으로 가져오기', () => arrange('front'), { disabled: none }));
-    p.appendChild(mi('앞으로 가져오기', () => arrange('forward'), { disabled: none }));
-    p.appendChild(mi('뒤로 보내기', () => arrange('backward'), { disabled: none }));
-    p.appendChild(mi('맨 뒤로 보내기', () => arrange('back'), { disabled: none }));
-    p.appendChild(ptitle(sel.length > 1 ? '맞춤 (선택한 개체끼리)' : '맞춤 (슬라이드에)'));
-    for (const [op, l] of [['left', '왼쪽 맞춤'], ['hcenter', '가운데 맞춤'], ['right', '오른쪽 맞춤'], ['top', '위쪽 맞춤'], ['vmiddle', '중간 맞춤'], ['bottom', '아래쪽 맞춤']]) p.appendChild(mi(l, () => arrange(op), { disabled: none }));
-    p.appendChild(mi('가로 간격 동일하게', () => arrange('distH'), { disabled: sel.length < 3 }));
-    p.appendChild(mi('세로 간격 동일하게', () => arrange('distV'), { disabled: sel.length < 3 }));
-    p.appendChild(ptitle('회전'));
-    p.appendChild(mi('오른쪽으로 90° 회전', () => arrange('rotR'), { disabled: none }));
-    p.appendChild(mi('왼쪽으로 90° 회전', () => arrange('rotL'), { disabled: none }));
-  }),
+  spacingMenu: (a, btn) => openPopup(btn, spacingItems),
+  arrangeMenu: (a, btn) => openPopup(btn, arrangeItems),
   fillMenu: (a, btn) => colorMenu(btn, (c) => { if (sel.length) change(() => selEls().forEach((el) => (el.fill = c))); }, { none: '채우기 없음', auto: '테마 기본' }),
   strokeMenu: (a, btn) => colorMenu(btn, (c) => { if (sel.length) change(() => selEls().forEach((el) => (el.stroke = c))); }, { none: '윤곽선 없음', auto: '테마 기본' }),
-  strokeWMenu: (a, btn) => openPopup(btn, (p) => {
-    const cw = selEls()[0]?.strokeW;
-    p.appendChild(ptitle('두께'));
-    for (const v of [0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6]) {
-      p.appendChild(mi(`<span style="display:inline-block;width:60px;border-top:${Math.max(v, 0.5) * 1.3}px solid #333;vertical-align:middle"></span> ${v}pt`,
-        () => { if (sel.length) change(() => selEls().forEach((el) => { el.strokeW = v; if (el.stroke === 'none') el.stroke = null; })); }, { on: v === cw }));
-    }
-    p.appendChild(hr());
-    const dashed = selEls()[0]?.dash;
-    p.appendChild(mi(dashed ? '실선으로' : '점선으로', () => { if (sel.length) change(() => selEls().forEach((el) => (el.dash = !dashed))); }));
-  }),
-  tableMenu: (a, btn) => openPopup(btn, (p) => {
-    const t = ptitle('표 삽입'); p.appendChild(t);
-    const g = document.createElement('div'); g.className = 'table-grid';
-    for (let r = 0; r < 8; r++) for (let c = 0; c < 10; c++) {
-      const s = document.createElement('span'); s.dataset.r = r; s.dataset.c = c;
-      s.onmouseenter = () => { g.querySelectorAll('span').forEach((x) => x.classList.toggle('on', +x.dataset.r <= r && +x.dataset.c <= c)); t.textContent = `표 ${c + 1}×${r + 1}`; };
-      s.onclick = () => { closePopup(); insertTable(r + 1, c + 1); };
-      g.appendChild(s);
-    }
-    p.appendChild(g);
-  }),
+  strokeWMenu: (a, btn) => openPopup(btn, strokeWItems),
+  tableMenu: (a, btn) => openPopup(btn, tableGrid),
   insertImage: () => $('imgInput').click(),
   insertText: () => setInsertMode(insertMode?.type === 'text' ? null : { type: 'text' }),
   insertSlideNumber: () => {
@@ -1368,29 +1520,197 @@ const CMD = {
   viewNormal: () => setView('normal'), viewSorter: () => setView('sorter'),
   zoomFit: () => { zoomMode = 'fit'; applyZoom(); drawSelection(); },
   zoomIn: () => setZoom(Math.round(zoom * 100 + 10) / 100), zoomOut: () => setZoom(Math.round(zoom * 100 - 10) / 100),
-  toggleNotes: () => { $('chkNotes').checked = !$('chkNotes').checked; applyNotes(); },
+  toggleNotes: () => { showNotes = !showNotes; applyNotes(); },
+  highlightMenu: (a, btn) => colorMenu(btn, setHighlight, { none: '강조 없음' }),
+  valignMenu: (a, btn) => openPopup(btn, valignItems),
+  shapesMenu: (a, btn) => openPopup(btn, shapeGrid),
+  insertLine: () => setInsertMode(insertMode?.shape === 'line' ? null : { type: 'shape', shape: 'line' }),
+  phMenu: (a, btn) => openPopup(btn, phItems),
+  renameTpl: () => renameTemplate(), resetTpl: () => resetTemplates(), exitTpl: () => exitTemplateMode(), enterTpl: () => enterTemplateMode(),
   closeBackstage, exportPptx: () => exportPptx(), exportPdf: () => exportPdf(),
 };
-// ---------- 리본 접기 ----------
-let ribbonCollapsed = false, ribbonPeek = false;
-const CHEV_UP = '<svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>';
-const PIN = '<svg viewBox="0 0 24 24"><path d="M9 4h6l-1 5 3 3H7l3-3z"/><path d="M12 12v8"/></svg>';
-function setRibbonCollapsed(on) {
-  ribbonCollapsed = on;
-  localStorage.setItem('ribbonCollapsed', on ? '1' : '0');
-  document.body.classList.toggle('ribbon-collapsed', on);
-  setRibbonPeek(false);
+// ---------- 메뉴 막대 (스크리브너처럼) ----------
+const MENUS = [['file', '파일'], ['edit', '편집'], ['insert', '삽입'], ['format', '서식'], ['design', '디자인'], ['slide', '슬라이드'], ['show', '슬라이드 쇼'], ['view', '보기'], ['help', '도움말']];
+
+
+function setToolbarHidden(on) {
+  toolbarHidden = on;
+  localStorage.setItem('toolbarHidden', on ? '1' : '0');
+  $('toolbar').classList.toggle('hidden', on);
 }
-function setRibbonPeek(on) {
-  ribbonPeek = on && ribbonCollapsed;
-  document.body.classList.toggle('ribbon-peek', ribbonPeek);
-  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('peek', ribbonPeek && x.classList.contains('active')));
-  const tg = $('ribbonToggle');
-  tg.innerHTML = ribbonCollapsed ? PIN : CHEV_UP;
-  tg.title = ribbonCollapsed ? '리본 고정 (Ctrl+F1)' : '리본 접기 (Ctrl+F1)';
-  if (ribbonPeek) $('ribbon').style.top = $('tabs').getBoundingClientRect().bottom + 'px';
-  else $('ribbon').style.top = '';
+function openMenu(name, btn) {
+  openPopup(btn, (p) => buildMenu(name, p));
+  openMenuName = name;
+  document.querySelectorAll('.mb-item').forEach((x) => x.classList.toggle('open', x === btn));
 }
+function buildMenu(name, p) {
+  const add = (...xs) => xs.forEach((x) => p.appendChild(x));
+  const fillPick = (key) => (c) => { if (sel.length) change(() => selEls().forEach((el) => (el[key] = c))); };
+  switch (name) {
+    case 'file':
+      add(mi('새 프레젠테이션', () => newDocument(doc.theme), { key: 'Ctrl+Shift+N' }),
+        mi('테마 골라 새로 만들기…', () => openBackstage('new')),
+        mi('열기…', openDoc, { key: 'Ctrl+O' }),
+        sub('최근 파일', (q) => {
+          const list = recent();
+          if (!list.length) q.appendChild(ptitle('아직 없어요'));
+          for (const f of list) q.appendChild(mi(esc(f.split(/[\\/]/).pop()), () => openRecent(f)));
+        }),
+        hr(),
+        mi('저장', () => save(false), { key: 'Ctrl+S' }),
+        mi('다른 이름으로 저장…', () => save(true), { key: 'Ctrl+Shift+S' }),
+        hr(),
+        mi('PowerPoint 파일(.pptx)로 내보내기…', () => exportPptx()),
+        mi('PDF로 내보내기…', () => exportPdf(), { key: 'Ctrl+P' }));
+      break;
+    case 'edit':
+      add(mi('실행 취소', undo, { key: 'Ctrl+Z' }), mi('다시 실행', redo, { key: 'Ctrl+Y', disabled: !redoStack.length }), hr(),
+        mi('잘라내기', () => copySel(true), { key: 'Ctrl+X' }), mi('복사', () => copySel(false), { key: 'Ctrl+C' }),
+        mi('붙여넣기', paste, { key: 'Ctrl+V' }), mi('복제', duplicateSel, { key: 'Ctrl+D' }),
+        mi('삭제', deleteSel, { key: 'Delete', disabled: !sel.length }), hr(),
+        mi('모두 선택', () => { if (editing) finishEdit(); sel = S().elements.map((x) => x.id); drawSelection(); updateRibbon(); }, { key: 'Ctrl+A' }));
+      break;
+    case 'insert':
+      add(tplMode ? mi('새 템플릿', () => addSlide(), { key: 'Ctrl+N' }) : sub('새 슬라이드', (q) => layoutGrid(q, (k) => addSlide(k))), hr(),
+        mi('텍스트 상자', CMD.insertText), mi('그림…', CMD.insertImage), sub('표', tableGrid), sub('도형', shapeGrid), mi('선', CMD.insertLine), hr(),
+        mi('슬라이드 번호', CMD.insertSlideNumber), mi('날짜', CMD.insertDate));
+      if (tplMode) add(hr(), sub('개체 틀', phItems));
+      break;
+    case 'format':
+      add(sub('글자 스타일', (q) => TEXT_STYLES.forEach(([l], i) => q.appendChild(mi(l, () => applyTextStyle(i))))),
+        sub('글꼴 색', (q) => colorItems(q, (c) => setTextColor(c === 'none' ? null : c), { auto: '자동' })),
+        sub('텍스트 강조 색', (q) => colorItems(q, setHighlight, { none: '강조 없음' })),
+        mi('글자 크게', () => stepSize(1), { key: 'Ctrl+]' }), mi('글자 작게', () => stepSize(-1), { key: 'Ctrl+[' }),
+        mi('서식 지우기', clearFormat), hr(),
+        sub('세로 맞춤', valignItems), sub('줄 간격', spacingItems), hr(),
+        sub('도형 채우기', (q) => colorItems(q, fillPick('fill'), { none: '채우기 없음', auto: '테마 기본' })),
+        sub('도형 윤곽선', (q) => colorItems(q, fillPick('stroke'), { none: '윤곽선 없음', auto: '테마 기본' })),
+        sub('윤곽선 두께·점선', strokeWItems), hr(),
+        sub('정렬·회전', arrangeItems));
+      break;
+    case 'design':
+      add(sub('테마', (q) => THEMES.forEach((t) => q.appendChild(mi(t.name, () => change(() => (doc.theme = t.id)), { check: doc.theme === t.id })))),
+        sub('배경 색', (q) => colorItems(q, (c) => change(() => (S().bg = c === 'none' ? null : c)), { auto: '테마 기본 배경' })),
+        mi('이 배경을 모든 슬라이드에 적용', () => { const bg = S().bg; change(() => doc.slides.forEach((s) => (s.bg = bg))); }), hr(),
+        sub('슬라이드 크기', (q) => {
+          q.appendChild(mi('와이드스크린 (16:9)', () => setSlideSize(960, 540), { check: doc.w / doc.h > 1.5 }));
+          q.appendChild(mi('표준 (4:3)', () => setSlideSize(720, 540), { check: doc.w / doc.h < 1.5 }));
+        }));
+      break;
+    case 'slide':
+      if (tplMode) {
+        add(mi('새 템플릿', () => addSlide(), { key: 'Ctrl+N' }), mi('템플릿 복제', dupSlide), mi('템플릿 삭제', deleteSlide),
+          mi('템플릿 이름 바꾸기…', renameTemplate), hr(), sub('개체 틀 넣기', phItems), mi('기본 템플릿으로 되돌리기…', resetTemplates), hr(),
+          mi('템플릿 편집 닫기', exitTemplateMode));
+        break;
+      }
+      add(mi('새 슬라이드', () => addSlide(), { key: 'Ctrl+N' }), sub('템플릿 골라 새 슬라이드', (q) => layoutGrid(q, (k) => addSlide(k))),
+        mi('슬라이드 복제', dupSlide), mi('슬라이드 삭제', deleteSlide), mi('슬라이드 숨기기', toggleHidden, { check: S().hidden }), hr(),
+        sub('레이아웃 바꾸기', (q) => layoutGrid(q, applyLayout)), mi('슬라이드 템플릿 편집…', enterTemplateMode), hr(),
+        sub('화면 전환', transItems));
+      break;
+    case 'show':
+      add(mi('처음부터', () => startShow(false), { key: 'F5' }), mi('현재 슬라이드부터', () => startShow(true), { key: 'Shift+F5' }), hr(),
+        mi('이 슬라이드 숨기기', toggleHidden, { check: S().hidden }), sub('화면 전환', transItems));
+      break;
+    case 'view':
+      add(mi('기본', () => setView('normal'), { check: view === 'normal' }), mi('여러 슬라이드', () => setView('sorter'), { check: view === 'sorter' }), hr(),
+        mi('도구 모음', () => setToolbarHidden(!toolbarHidden), { check: !toolbarHidden, key: 'Ctrl+F1' }),
+        mi('슬라이드 노트', CMD.toggleNotes, { check: showNotes }),
+        mi('눈금선', () => { showGrid = !showGrid; renderStage(); }, { check: showGrid }),
+        mi('스마트 가이드', () => (guidesOn = !guidesOn), { check: guidesOn }), hr(),
+        mi('창에 맞춤', CMD.zoomFit), mi('확대', CMD.zoomIn), mi('축소', CMD.zoomOut));
+      break;
+    case 'help':
+      add(mi('단축키·정보', () => openBackstage('about')));
+      break;
+  }
+}
+
+// ---------- 슬라이드 템플릿 편집 ----------
+async function loadTemplates() {
+  try {
+    const raw = await window.api.layoutsRead();
+    if (raw) { const t = JSON.parse(raw); if (t.slides?.length) templates = t; }
+  } catch (e) { console.error('템플릿을 읽지 못함', e); }
+}
+function saveTemplates() {
+  const t = JSON.stringify(templates);
+  saveChain = saveChain.then(() => window.api.layoutsWrite(t)).catch((e) => { console.error(e); toast('템플릿 저장에 실패했어요'); });
+  return saveChain;
+}
+function enterTemplateMode() {
+  if (tplMode) return;
+  if (editing) finishEdit();
+  closePopup(); setInsertMode(null);
+  autosaveNow();
+  tplMode = { doc, cur, filePath, dirty, undoStack, redoStack };
+  doc = { v: 1, w: templates.w, h: templates.h, theme: tplMode.doc.theme, slides: clone(templates.slides) };
+  cur = Math.max(0, templates.slides.findIndex((t) => t.id === tplMode.doc.slides[tplMode.cur]?.layout));
+  sel = []; undoStack = []; redoStack = []; filePath = null; dirty = false;
+  document.body.classList.add('tpl-mode');
+  $('tplBar').classList.remove('hidden');
+  if (view !== 'normal') setView('normal');
+  zoomMode = 'fit'; renderAll(); updateTitle();
+}
+function exitTemplateMode() {
+  if (!tplMode) return;
+  if (editing) finishEdit(true);
+  closePopup(); setInsertMode(null);
+  templates = { w: doc.w, h: doc.h, slides: doc.slides };
+  saveTemplates();
+  const th = doc.theme;
+  ({ doc, cur, filePath, dirty, undoStack, redoStack } = tplMode);
+  tplMode = null; sel = [];
+  document.body.classList.remove('tpl-mode');
+  $('tplBar').classList.add('hidden');
+  if (doc.theme !== th) { doc.theme = th; markDirty(); }
+  zoomMode = 'fit'; renderAll(); updateTitle();
+  toast('템플릿을 저장했어요. 새 슬라이드를 만들 때 바로 쓰여요');
+}
+async function renameTemplate() {
+  if (!tplMode) return;
+  const s = S();
+  const v = await askText('템플릿 이름', s.name || '');
+  if (v && v.trim()) change(() => (s.name = v.trim()));
+}
+function resetTemplates() {
+  if (!tplMode) return;
+  if (!confirm('슬라이드 템플릿을 처음 기본값으로 되돌릴까요?\n(지금까지 고친 템플릿은 사라져요. Ctrl+Z로 되돌릴 수는 있어요)')) return;
+  const d = defaultTemplates();
+  change(() => { doc.slides = d.slides; doc.w = d.w; doc.h = d.h; cur = 0; sel = []; });
+}
+function addPlaceholder(kind) {
+  const W = doc.w, H = doc.h;
+  const el = kind === 'title' ? { ...newTextBox(W * 0.07, H * 0.06, W * 0.86, H * 0.17), role: 'title', ph: '제목을 입력하세요', size: 36, valign: 'middle' }
+    : kind === 'body' ? { ...newTextBox(W * 0.07, H * 0.26, W * 0.86, H * 0.66), ph: '텍스트를 입력하세요', size: 24, list: 'bullet' }
+      : { ...newTextBox(W * 0.2, H * 0.42, W * 0.6, H * 0.15), ph: '텍스트를 입력하세요', size: 20 };
+  el.autofit = false;
+  addElement(el);
+}
+async function editPlaceholderHint(el) {
+  const v = await askText('안내 문구 (비어 있을 때 회색으로 보이는 글)', el.ph || '');
+  if (v != null && v.trim()) change(() => (el.ph = v.trim()));
+}
+function togglePlaceholder(el) {
+  change(() => { if (el.ph) { delete el.ph; delete el.role; } else el.ph = '텍스트를 입력하세요'; });
+}
+
+// 글 한 줄 입력 창 (Electron은 prompt()를 지원하지 않음)
+function askText(title, value = '') {
+  return new Promise((done) => {
+    const back = $('dlg'), inp = $('dlgInput');
+    $('dlgTitle').textContent = title;
+    inp.value = value;
+    back.classList.remove('hidden');
+    setTimeout(() => { inp.focus(); inp.select(); });
+    const finish = (v) => { back.classList.add('hidden'); inp.onkeydown = null; $('dlgOk').onclick = $('dlgCancel').onclick = null; done(v); };
+    $('dlgOk').onclick = () => finish(inp.value);
+    $('dlgCancel').onclick = () => finish(null);
+    inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(inp.value); if (e.key === 'Escape') finish(null); };
+  });
+}
+
 
 function setView(v) {
   if (editing) finishEdit();
@@ -1399,10 +1719,10 @@ function setView(v) {
   renderThumbs(); updateRibbon();
   if (v === 'normal') requestAnimationFrame(() => { applyZoom(); drawSelection(); });
 }
-function applyNotes() { $('notesBox').classList.toggle('hidden', !$('chkNotes').checked); requestAnimationFrame(() => { applyZoom(); drawSelection(); }); }
+function applyNotes() { $('notesBox').classList.toggle('hidden', !showNotes); requestAnimationFrame(() => { applyZoom(); drawSelection(); }); }
 
 // ---------- 시작 준비 ----------
-function setupRibbon() {
+function setupToolbar() {
   document.querySelectorAll('[data-ic]').forEach((b) => {
     const label = b.dataset.label;
     b.innerHTML = ic(b.dataset.ic) + (label ? `<span class="lbl">${label}</span>` : '') + b.innerHTML;
@@ -1415,23 +1735,26 @@ function setupRibbon() {
   const sz = $('sizeSel');
   sz.addEventListener('change', () => setSize(sz.value));
   sz.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sz.blur(); } });
+  $('weightSel').onchange = () => setBold($('weightSel').value === 'bold');
+  const ss = $('styleSel');
+  TEXT_STYLES.forEach(([l], i) => ss.add(new Option(l, String(i))));
+  ss.onchange = () => { const v = ss.value; ss.value = ''; if (v !== '') applyTextStyle(+v); };
+  const sp = $('spacingInput');
+  sp.addEventListener('change', () => { const v = +sp.value; if (v > 0) setProp('spacing', clamp(round(v * 100) / 100, 0.5, 5)); });
+  sp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sp.blur(); } });
 
-  const shapeBtn = (kind, label) => {
+  // 메뉴 막대
+  const mb = $('menubar');
+  for (const [k, l] of MENUS) {
     const b = document.createElement('button');
-    b.innerHTML = shapeIcon(kind); b.title = label; b.dataset.shape = kind;
-    b.onclick = () => setInsertMode(insertMode?.shape === kind ? null : { type: 'shape', shape: kind });
-    return b;
-  };
-  for (const k of ['rect', 'roundRect', 'ellipse', 'triangle', 'rightArrow', 'line', 'arrow', 'star5', 'diamond', 'hexagon']) $('homeShapes').appendChild(shapeBtn(k, SHAPES.find((s) => s[0] === k)[1]));
-  const tb = document.createElement('button'); tb.innerHTML = ic('textbox'); tb.title = '텍스트 상자'; tb.dataset.cmd = 'insertText';
-  $('insertShapes').appendChild(tb);
-  for (const [k, l] of SHAPES) $('insertShapes').appendChild(shapeBtn(k, l));
+    b.className = 'mb-item'; b.dataset.menu = k; b.textContent = l;
+    b.onclick = () => (openMenuName === k ? closePopup() : openMenu(k, b));
+    b.onmouseenter = () => { if (openMenuName && openMenuName !== k) openMenu(k, b); };
+    mb.appendChild(b);
+  }
+  setToolbarHidden(localStorage.getItem('toolbarHidden') === '1');
 
   for (const t of THEMES) {
-    const c = themeCard(t);
-    c.title = t.name;
-    c.onclick = () => change(() => (doc.theme = t.id));
-    $('themeGallery').appendChild(c);
     const b = document.createElement('button');
     b.className = 'bs-theme';
     b.appendChild(themeCard(t));
@@ -1439,33 +1762,7 @@ function setupRibbon() {
     b.onclick = () => newDocument(t.id);
     $('bsThemes').appendChild(b);
   }
-  for (const [k, l, sym] of TRANSITIONS) {
-    const b = document.createElement('button');
-    b.dataset.t = k;
-    b.innerHTML = `<span class="tg-ico">${sym}</span><span>${l}</span>`;
-    b.onclick = () => { change(() => (S().transition = { type: k, dur: S().transition?.dur ?? 0.7 })); if (k !== 'none') previewTransition(); };
-    $('transGallery').appendChild(b);
-  }
-  $('transDur').addEventListener('change', () => { const v = clamp(+$('transDur').value || 0.7, 0.1, 10); change(() => (S().transition = { ...(S().transition || { type: 'none' }), dur: v })); });
-
-  document.querySelectorAll('.tab').forEach((t) => {
-    t.addEventListener('click', () => {
-      if (t.dataset.tab === 'file') return openBackstage('new');
-      const same = t.classList.contains('active');
-      document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
-      document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== t.dataset.tab));
-      if (ribbonCollapsed) setRibbonPeek(!(same && ribbonPeek));
-    });
-    // 탭을 두 번 누르면 리본 접기/펴기 (파워포인트처럼)
-    t.addEventListener('dblclick', () => { if (t.dataset.tab !== 'file') setRibbonCollapsed(!ribbonCollapsed); });
-  });
-  $('ribbonToggle').addEventListener('click', () => setRibbonCollapsed(!ribbonCollapsed));
-  setRibbonCollapsed(localStorage.getItem('ribbonCollapsed') === '1');
   document.querySelectorAll('.bs-item[data-bs]').forEach((b) => b.addEventListener('click', () => bsPage(b.dataset.bs)));
-
-  $('chkGrid').onchange = () => { showGrid = $('chkGrid').checked; renderStage(); };
-  $('chkGuides').onchange = () => (guidesOn = $('chkGuides').checked);
-  $('chkNotes').onchange = applyNotes;
   $('zoomRange').oninput = () => setZoom(+$('zoomRange').value / 100);
 }
 
@@ -1473,15 +1770,13 @@ function setupEvents() {
   // 리본·메뉴 버튼은 누를 때 포커스를 뺏지 않게 (글자 편집 중 선택 영역 유지)
   document.addEventListener('mousedown', (e) => {
     if (e.target.closest('button') && !e.target.closest('.backstage')) e.preventDefault();
-    if (!e.target.closest('#popup') && !e.target.closest('[data-cmd$="Menu"], [data-cmd="fontColor"]')) closePopup();
-    if (ribbonPeek && !e.target.closest('#ribbon, #tabs, #popup')) setRibbonPeek(false);
+    if (!e.target.closest('#popup, #popup2, #menubar') && !e.target.closest('[data-cmd$="Menu"], [data-cmd="fontColor"]')) closePopup();
   }, true);
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-cmd]');
     if (!b || b.disabled) return;
     const f = CMD[b.dataset.cmd];
     if (f) f(b.dataset.arg, b);
-    if (ribbonPeek && b.closest('#ribbon') && !/Menu$|^fontColor$/.test(b.dataset.cmd)) setRibbonPeek(false);
   });
   document.addEventListener('selectionchange', () => { if (!editing) return; saveRange(); updateRibbon(); });
 
@@ -1638,13 +1933,14 @@ function setupEvents() {
 }
 
 function onKey(e) {
+  if (!$('dlg').classList.contains('hidden')) return;
   if (show) return showKey(e);
   const k = e.key, ctrl = e.ctrlKey || e.metaKey, lk = k.length === 1 ? k.toLowerCase() : k;
   if (!$('backstage').classList.contains('hidden')) { if (k === 'Escape') closeBackstage(); return; }
   if (!$('popup').classList.contains('hidden') && k === 'Escape') { closePopup(); return; }
   if (k === 'F5') { e.preventDefault(); return startShow(e.shiftKey); }
-  if (ctrl && k === 'F1') { e.preventDefault(); return setRibbonCollapsed(!ribbonCollapsed); }
-  if (k === 'Escape' && ribbonPeek) { setRibbonPeek(false); return; }
+  if (ctrl && k === 'F1') { e.preventDefault(); return setToolbarHidden(!toolbarHidden); }
+  if (k === 'Escape' && tplMode && !editing && !sel.length && !insertMode) { exitTemplateMode(); return; }
   if (ctrl && lk === 's') { e.preventDefault(); return save(e.shiftKey); }
   if (ctrl && lk === 'o') { e.preventDefault(); return openDoc(); }
   if (ctrl && lk === 'n') { e.preventDefault(); return e.shiftKey ? newDocument(doc.theme) : addSlide(); }
@@ -1705,8 +2001,9 @@ function onKey(e) {
 // ---------- 시작 ----------
 (async () => {
   document.execCommand('defaultParagraphSeparator', false, 'div');
-  setupRibbon();
+  setupToolbar();
   setupEvents();
+  await loadTemplates();
   try {
     const raw = await window.api.autosaveRead();
     if (raw) {
@@ -1724,5 +2021,5 @@ window.SM = {
   doc: () => doc, cur: () => cur, sel: () => sel, editing: () => editing,
   exportPptx, exportPdf, buildPptx: () => buildPptx(doc, docName()),
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
-  loadDoc, setView,
+  loadDoc, setView, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
 };

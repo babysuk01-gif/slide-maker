@@ -12,210 +12,69 @@
   <!-- 제목 줄 -->
   <header class="titlebar">
     <div class="brand"><span class="logo">S</span></div>
-    <div class="qat">
-      <button data-cmd="save" data-ic="save" title="저장 (Ctrl+S)"></button>
-      <button data-cmd="undo" data-ic="undo" title="실행 취소 (Ctrl+Z)"></button>
-      <button data-cmd="redo" data-ic="redo" title="다시 실행 (Ctrl+Y)"></button>
-      <button data-cmd="showFromStart" data-ic="play" title="처음부터 시작 (F5)"></button>
-    </div>
     <div class="doc-title"><span id="docName">프레젠테이션1</span><span id="dirtyMark" class="dirty-mark"></span></div>
   </header>
 
-  <!-- 리본 탭 -->
-  <nav class="tabs" id="tabs">
-    <button class="tab file-tab" data-tab="file">파일</button>
-    <button class="tab active" data-tab="home">홈</button>
-    <button class="tab" data-tab="insert">삽입</button>
-    <button class="tab" data-tab="design">디자인</button>
-    <button class="tab" data-tab="transition">전환</button>
-    <button class="tab" data-tab="show">슬라이드 쇼</button>
-    <button class="tab" data-tab="view">보기</button>
-  </nav>
+  <!-- 메뉴 막대 (파일·편집·삽입…) -->
+  <nav class="menubar" id="menubar"></nav>
 
-  <!-- 리본 -->
-  <section class="ribbon" id="ribbon">
-    <button class="ribbon-toggle" id="ribbonToggle" title="리본 접기 (Ctrl+F1)"></button>
-    <!-- 홈 -->
-    <div class="panel" data-panel="home">
-      <div class="group">
-        <div class="gbody">
-          <button class="big" data-cmd="paste" data-ic="paste" data-label="붙여넣기" title="붙여넣기 (Ctrl+V)"></button>
-          <div class="col">
-            <button data-cmd="cut" data-ic="cut" data-label="잘라내기" title="잘라내기 (Ctrl+X)"></button>
-            <button data-cmd="copy" data-ic="copy" data-label="복사" title="복사 (Ctrl+C)"></button>
-            <button data-cmd="duplicate" data-ic="dup" data-label="복제" title="복제 (Ctrl+D)"></button>
-          </div>
-        </div>
-        <div class="gname">클립보드</div>
-      </div>
-      <div class="group">
-        <div class="gbody">
-          <button class="big" data-cmd="newSlideMenu" data-ic="newslide" data-label="새 슬라이드 ▾" title="새 슬라이드 (Ctrl+N)"></button>
-          <div class="col">
-            <button data-cmd="layoutMenu" data-ic="layout" data-label="레이아웃 ▾"></button>
-            <button data-cmd="dupSlide" data-ic="dup" data-label="슬라이드 복제"></button>
-            <button data-cmd="deleteSlide" data-ic="trash" data-label="슬라이드 삭제"></button>
-          </div>
-        </div>
-        <div class="gname">슬라이드</div>
-      </div>
-      <div class="group">
-        <div class="gbody rows">
-          <div class="row">
-            <select id="fontSel" class="font-sel" title="글꼴"></select>
-            <input id="sizeSel" class="size-sel" list="sizeList" title="글꼴 크기" />
-            <datalist id="sizeList"></datalist>
-            <button data-cmd="growFont" class="sm" title="글꼴 크기 크게"><b>가</b><sup>▲</sup></button>
-            <button data-cmd="shrinkFont" class="sm" title="글꼴 크기 작게"><small>가</small><sup>▼</sup></button>
-          </div>
-          <div class="row">
-            <button data-cmd="bold" class="sm tog" title="굵게 (Ctrl+B)"><b>가</b></button>
-            <button data-cmd="italic" class="sm tog" title="기울임꼴 (Ctrl+I)"><i style="font-family:Georgia">가</i></button>
-            <button data-cmd="underline" class="sm tog" title="밑줄 (Ctrl+U)"><u>가</u></button>
-            <button data-cmd="strikeThrough" class="sm tog" title="취소선"><s>가</s></button>
-            <span class="sep"></span>
-            <button data-cmd="fontColor" class="sm color-btn" id="fontColorBtn" title="글꼴 색"><span>가</span><i class="bar"></i></button>
-            <button data-cmd="clearFormat" class="sm" data-ic="eraser" title="모든 서식 지우기"></button>
-          </div>
-        </div>
-        <div class="gname">글꼴</div>
-      </div>
-      <div class="group">
-        <div class="gbody rows">
-          <div class="row">
-            <button data-cmd="list" data-arg="bullet" class="sm tog" data-ic="bullets" title="글머리 기호"></button>
-            <button data-cmd="list" data-arg="number" class="sm tog" data-ic="numbers" title="번호 매기기"></button>
-            <span class="sep"></span>
-            <button data-cmd="spacingMenu" class="sm" data-ic="spacing" title="줄 간격"></button>
-            <span class="sep"></span>
-            <button data-cmd="valign" data-arg="top" class="sm tog" data-ic="vtop" title="위쪽 맞춤"></button>
-            <button data-cmd="valign" data-arg="middle" class="sm tog" data-ic="vmid" title="중간 맞춤"></button>
-            <button data-cmd="valign" data-arg="bottom" class="sm tog" data-ic="vbot" title="아래쪽 맞춤"></button>
-          </div>
-          <div class="row">
-            <button data-cmd="align" data-arg="left" class="sm tog" data-ic="aleft" title="왼쪽 맞춤 (Ctrl+L)"></button>
-            <button data-cmd="align" data-arg="center" class="sm tog" data-ic="acenter" title="가운데 맞춤 (Ctrl+E)"></button>
-            <button data-cmd="align" data-arg="right" class="sm tog" data-ic="aright" title="오른쪽 맞춤 (Ctrl+R)"></button>
-            <button data-cmd="align" data-arg="justify" class="sm tog" data-ic="ajust" title="양쪽 맞춤 (Ctrl+J)"></button>
-          </div>
-        </div>
-        <div class="gname">단락</div>
-      </div>
-      <div class="group">
-        <div class="gbody">
-          <div class="shape-mini" id="homeShapes"></div>
-          <button class="big" data-cmd="arrangeMenu" data-ic="arrange" data-label="정렬 ▾"></button>
-          <div class="col">
-            <button data-cmd="fillMenu" class="color-btn" id="fillBtn" data-ic="bucket" data-label="도형 채우기"></button>
-            <button data-cmd="strokeMenu" class="color-btn" id="strokeBtn" data-ic="pen" data-label="도형 윤곽선"></button>
-            <button data-cmd="strokeWMenu" data-ic="weight" data-label="두께·대시 ▾"></button>
-          </div>
-        </div>
-        <div class="gname">그리기</div>
-      </div>
-    </div>
-
-    <!-- 삽입 -->
-    <div class="panel hidden" data-panel="insert">
-      <div class="group">
-        <div class="gbody"><button class="big" data-cmd="newSlideMenu" data-ic="newslide" data-label="새 슬라이드 ▾"></button></div>
-        <div class="gname">슬라이드</div>
-      </div>
-      <div class="group">
-        <div class="gbody"><button class="big" data-cmd="tableMenu" data-ic="table" data-label="표 ▾"></button></div>
-        <div class="gname">표</div>
-      </div>
-      <div class="group">
-        <div class="gbody"><button class="big" data-cmd="insertImage" data-ic="image" data-label="그림"></button></div>
-        <div class="gname">이미지</div>
-      </div>
-      <div class="group">
-        <div class="gbody"><div class="shape-gallery" id="insertShapes"></div></div>
-        <div class="gname">도형</div>
-      </div>
-      <div class="group">
-        <div class="gbody">
-          <button class="big" data-cmd="insertText" data-ic="textbox" data-label="텍스트 상자"></button>
-          <button class="big" data-cmd="insertSlideNumber" data-ic="hash" data-label="슬라이드 번호"></button>
-          <button class="big" data-cmd="insertDate" data-ic="calendar" data-label="날짜"></button>
-        </div>
-        <div class="gname">텍스트</div>
-      </div>
-    </div>
-
-    <!-- 디자인 -->
-    <div class="panel hidden" data-panel="design">
-      <div class="group">
-        <div class="gbody"><div class="theme-gallery" id="themeGallery"></div></div>
-        <div class="gname">테마</div>
-      </div>
-      <div class="group">
-        <div class="gbody">
-          <button class="big" data-cmd="sizeMenu" data-ic="ratio" data-label="슬라이드 크기 ▾"></button>
-          <button class="big" data-cmd="bgMenu" data-ic="bg" data-label="배경 서식 ▾"></button>
-        </div>
-        <div class="gname">사용자 지정</div>
-      </div>
-    </div>
-
-    <!-- 전환 -->
-    <div class="panel hidden" data-panel="transition">
-      <div class="group">
-        <div class="gbody"><div class="trans-gallery" id="transGallery"></div></div>
-        <div class="gname">화면 전환</div>
-      </div>
-      <div class="group">
-        <div class="gbody rows">
-          <div class="row"><label>기간(초)</label><input id="transDur" type="number" min="0.1" max="10" step="0.1" class="num" /></div>
-          <div class="row"><button data-cmd="previewTrans" data-ic="play" data-label="미리 보기"></button></div>
-          <div class="row"><button data-cmd="transAll" data-ic="all" data-label="모두 적용"></button></div>
-        </div>
-        <div class="gname">타이밍</div>
-      </div>
-    </div>
-
-    <!-- 슬라이드 쇼 -->
-    <div class="panel hidden" data-panel="show">
-      <div class="group">
-        <div class="gbody">
-          <button class="big" data-cmd="showFromStart" data-ic="play" data-label="처음부터"></button>
-          <button class="big" data-cmd="showFromCurrent" data-ic="playcur" data-label="현재 슬라이드부터"></button>
-        </div>
-        <div class="gname">슬라이드 쇼 시작</div>
-      </div>
-      <div class="group">
-        <div class="gbody"><button class="big" data-cmd="toggleHidden" data-ic="hide" data-label="슬라이드 숨기기"></button></div>
-        <div class="gname">설정</div>
-      </div>
-    </div>
-
-    <!-- 보기 -->
-    <div class="panel hidden" data-panel="view">
-      <div class="group">
-        <div class="gbody">
-          <button class="big" data-cmd="viewNormal" data-ic="normal" data-label="기본"></button>
-          <button class="big" data-cmd="viewSorter" data-ic="sorter" data-label="여러 슬라이드"></button>
-        </div>
-        <div class="gname">프레젠테이션 보기</div>
-      </div>
-      <div class="group">
-        <div class="gbody rows">
-          <label class="chk"><input type="checkbox" id="chkGrid" /> 눈금선</label>
-          <label class="chk"><input type="checkbox" id="chkGuides" checked /> 스마트 가이드</label>
-          <label class="chk"><input type="checkbox" id="chkNotes" checked /> 슬라이드 노트</label>
-        </div>
-        <div class="gname">표시</div>
-      </div>
-      <div class="group">
-        <div class="gbody">
-          <button class="big" data-cmd="zoomFit" data-ic="fit" data-label="창에 맞춤"></button>
-        </div>
-        <div class="gname">확대/축소</div>
-      </div>
-    </div>
+  <!-- 한 줄 도구 모음 -->
+  <section class="toolbar" id="toolbar">
+    <button data-cmd="undo" data-ic="undo" title="실행 취소 (Ctrl+Z)"></button>
+    <button data-cmd="redo" data-ic="redo" title="다시 실행 (Ctrl+Y)"></button>
+    <span class="sep"></span>
+    <select id="styleSel" class="tb-style" title="글자 스타일"><option value="">스타일 고르기…</option></select>
+    <button data-cmd="clearFormat" data-ic="eraser" title="서식 지우기"></button>
+    <span class="sep"></span>
+    <select id="fontSel" class="tb-font" title="글꼴"></select>
+    <select id="weightSel" class="tb-weight" title="굵기"><option value="normal">보통</option><option value="bold">굵게</option></select>
+    <input id="sizeSel" class="tb-size" list="sizeList" title="글꼴 크기" />
+    <datalist id="sizeList"></datalist>
+    <span class="sep"></span>
+    <button data-cmd="bold" class="tb-txt" title="굵게 (Ctrl+B)"><b>B</b></button>
+    <button data-cmd="italic" class="tb-txt" title="기울임꼴 (Ctrl+I)"><i style="font-family:Georgia,serif">I</i></button>
+    <button data-cmd="underline" class="tb-txt" title="밑줄 (Ctrl+U)"><u>U</u></button>
+    <button data-cmd="strikeThrough" class="tb-txt" title="취소선"><s>S</s></button>
+    <span class="sep"></span>
+    <button data-cmd="fontColor" class="color-btn tb-txt" id="fontColorBtn" title="글꼴 색"><b>A</b><i class="bar"></i></button>
+    <button data-cmd="highlightMenu" data-ic="marker" title="텍스트 강조 색"></button>
+    <span class="sep"></span>
+    <button data-cmd="align" data-arg="left" data-ic="aleft" title="왼쪽 맞춤 (Ctrl+L)"></button>
+    <button data-cmd="align" data-arg="center" data-ic="acenter" title="가운데 맞춤 (Ctrl+E)"></button>
+    <button data-cmd="align" data-arg="right" data-ic="aright" title="오른쪽 맞춤 (Ctrl+R)"></button>
+    <button data-cmd="align" data-arg="justify" data-ic="ajust" title="양쪽 맞춤 (Ctrl+J)"></button>
+    <span class="sep"></span>
+    <button data-cmd="list" data-arg="bullet" data-ic="bullets" title="글머리 기호"></button>
+    <button data-cmd="list" data-arg="number" data-ic="numbers" title="번호 매기기"></button>
+    <span class="sep"></span>
+    <span class="tb-spacing" title="줄 간격"><span class="tb-ic" data-ic="spacing"></span><input id="spacingInput" type="number" min="0.5" max="5" step="0.1" /></span>
+    <button data-cmd="valignMenu" data-ic="vmid" title="세로 맞춤"></button>
+    <span class="sep"></span>
+    <button data-cmd="newSlideMenu" data-ic="newslide" title="새 슬라이드 (Ctrl+N) — 템플릿 고르기"></button>
+    <button data-cmd="insertText" data-ic="textbox" title="텍스트 상자"></button>
+    <button data-cmd="insertImage" data-ic="image" title="그림"></button>
+    <button data-cmd="tableMenu" data-ic="table" title="표"></button>
+    <button data-cmd="shapesMenu" data-ic="shapes" title="도형"></button>
+    <button data-cmd="insertLine" data-ic="minus" title="선"></button>
+    <span class="sep"></span>
+    <button data-cmd="fillMenu" class="color-btn" id="fillBtn" data-ic="bucket" title="도형 채우기"></button>
+    <button data-cmd="strokeMenu" class="color-btn" id="strokeBtn" data-ic="pen" title="도형 윤곽선"></button>
+    <button data-cmd="arrangeMenu" data-ic="arrange" title="정렬·순서·회전"></button>
+    <span class="grow"></span>
+    <button data-cmd="showFromStart" data-ic="play" data-label="쇼" title="처음부터 슬라이드 쇼 (F5)"></button>
   </section>
 
-  <!-- 작업 영역 -->
+  <!-- 템플릿 편집 중 안내 줄 -->
+  <section class="tpl-bar hidden" id="tplBar">
+    <b>슬라이드 템플릿 편집 중</b>
+    <span class="muted">여기서 고친 모양대로 새 슬라이드가 만들어져요. 회색 안내 글이 있는 상자는 "개체 틀"(내용을 넣는 자리)이에요.</span>
+    <span class="grow"></span>
+    <button data-cmd="newSlideMenu">+ 새 템플릿</button>
+    <button data-cmd="phMenu">개체 틀 넣기 ▾</button>
+    <button data-cmd="renameTpl">이름 바꾸기</button>
+    <button data-cmd="resetTpl">기본값으로</button>
+    <button data-cmd="exitTpl" class="primary">편집 닫기</button>
+  </section>
   <div class="workspace" id="workspace">
     <aside class="thumbs" id="thumbs" tabindex="0"></aside>
     <div class="center">
@@ -290,6 +149,7 @@
         <tr><td>F5 / Shift+F5</td><td>처음부터 / 현재 슬라이드부터 쇼</td></tr>
         <tr><td>Ctrl+N</td><td>새 슬라이드</td></tr>
         <tr><td>Ctrl+Shift+N</td><td>새 프레젠테이션</td></tr>
+        <tr><td>Ctrl+F1</td><td>도구 모음 숨기기/보이기</td></tr>
         <tr><td>Ctrl+D</td><td>복제</td></tr>
         <tr><td>Ctrl+A</td><td>모두 선택</td></tr>
         <tr><td>Shift+클릭</td><td>여러 개 선택</td></tr>
@@ -313,6 +173,8 @@
 
 <!-- 팝업 메뉴 -->
 <div class="popup hidden" id="popup"></div>
+<div class="popup hidden" id="popup2"></div>
+<div class="dlg-back hidden" id="dlg"><div class="dlg"><div id="dlgTitle"></div><input id="dlgInput" /><div class="dlg-btns"><button id="dlgOk" class="primary">확인</button><button id="dlgCancel">취소</button></div></div></div>
 <div class="toast hidden" id="toast"></div>
 <input type="file" id="imgInput" accept="image/*" multiple hidden />
 

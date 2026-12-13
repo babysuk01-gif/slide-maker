@@ -28,29 +28,48 @@ svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor
 .doc-title { position: absolute; left: 50%; transform: translateX(-50%); font-size: 13px; }
 .dirty-mark { margin-left: 6px; opacity: .85; font-size: 11px; }
 
-/* 탭 */
-.tabs { display: flex; gap: 2px; background: var(--bg); padding: 4px 8px 0; flex: none; }
-.tab { padding: 6px 12px; border-radius: 4px 4px 0 0; font-size: 13px; position: relative; }
-.tab.active { color: var(--accent); font-weight: 600; }
-.tab.active::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: 2px; background: var(--accent); }
-.file-tab { color: #fff; background: var(--accent); margin-right: 4px; }
-.file-tab:hover { background: #a8341a; }
-
-/* 리본 */
+/* 메뉴 막대 (스크리브너처럼 글자 메뉴) */
 #app { position: relative; }
-.ribbon { position: relative; }
-.ribbon-toggle { position: absolute; right: 6px; bottom: 4px; z-index: 2; width: 24px; height: 22px; padding: 0; justify-content: center; color: var(--muted); }
-.ribbon-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-/* 접힌 리본: 탭만 보이고, 탭을 누르면 잠깐 위에 떠서 보임 */
-body.ribbon-collapsed .ribbon { display: none; }
-body.ribbon-collapsed .tabs { padding-bottom: 2px; }
-body.ribbon-collapsed .tab.active:not(.peek)::after { display: none; }
-body.ribbon-collapsed .tab.active:not(.peek) { color: inherit; font-weight: normal; }
-body.ribbon-collapsed.ribbon-peek .ribbon { display: block; position: absolute; left: 0; right: 0; z-index: 250; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
-.ribbon { background: var(--panel); border-bottom: 1px solid var(--line); margin: 0 8px; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.08); flex: none; height: 104px; overflow: hidden; }
-.panel { display: flex; height: 100%; padding: 4px 4px 0; overflow-x: auto; overflow-y: hidden; }
-.group { display: flex; flex-direction: column; padding: 0 6px; border-right: 1px solid var(--line); flex: none; }
-.group:last-child { border-right: none; }
+.menubar { display: flex; gap: 0; background: var(--bg); padding: 2px 6px; flex: none; border-bottom: 1px solid var(--line); }
+.mb-item { padding: 3px 10px; border-radius: 3px; font-size: 13px; }
+.mb-item.open { background: var(--sel); }
+
+/* 한 줄 도구 모음 */
+.toolbar { display: flex; align-items: center; gap: 1px; background: var(--panel); border-bottom: 1px solid var(--line); padding: 4px 8px; flex: none; overflow-x: auto; overflow-y: hidden; white-space: nowrap; }
+.toolbar > button { height: 28px; min-width: 28px; justify-content: center; padding: 0 5px; flex: none; }
+.toolbar .sep { flex: none; height: 22px; margin: 0 5px; }
+.toolbar .grow { flex: 1; min-width: 8px; }
+.toolbar select, .toolbar input { height: 28px; border: 1px solid var(--line-2); border-radius: 4px; background: #fff; padding: 0 6px; flex: none; }
+.tb-style { width: 132px; } .tb-font { width: 140px; } .tb-weight { width: 70px; } .tb-size { width: 52px; margin-left: 3px; }
+.tb-txt { font-size: 15px; width: 28px; }
+.toolbar .color-btn .bar { left: 6px; right: 6px; bottom: 3px; height: 3px; }
+.toolbar .color-btn b { margin-top: -4px; }
+.tb-spacing { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line-2); border-radius: 4px; padding: 0 0 0 5px; height: 28px; flex: none; }
+.tb-spacing input { border: none !important; width: 50px; height: 26px !important; }
+.tb-ic { display: inline-flex; }
+
+/* 템플릿 편집 안내 줄 */
+.tpl-bar { display: flex; align-items: center; gap: 8px; background: #fff4e5; border-bottom: 1px solid #f0c88a; padding: 5px 12px; flex: none; }
+.tpl-bar button { border: 1px solid var(--line-2); background: #fff; padding: 3px 10px; }
+.tpl-bar .grow, .grow { flex: 1; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.primary:hover { background: #a8341a; }
+body.tpl-mode .stage-wrap { background: #e9e3da; }
+body.tpl-mode .thumb { flex-direction: column; align-items: stretch; gap: 2px; }
+body.tpl-mode .thumb .tname { width: auto; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+
+/* 하위 메뉴·입력 창 */
+.popup .mi .ck { width: 12px; flex: none; color: var(--accent); }
+.popup .mi.sub.open { background: var(--hover); }
+#popup2 { z-index: 501; }
+.shape-grid { display: grid; grid-template-columns: repeat(5, 32px); gap: 2px; padding: 4px 8px 8px; }
+.shape-grid button { width: 32px; height: 30px; padding: 0; justify-content: center; }
+.shape-grid svg { width: 20px; height: 18px; overflow: visible; }
+.dlg-back { position: fixed; inset: 0; z-index: 800; background: rgba(0,0,0,.25); display: grid; place-items: center; }
+.dlg { background: #fff; border-radius: 8px; padding: 18px; width: 380px; box-shadow: 0 12px 40px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
+.dlg input { height: 30px; border: 1px solid var(--line-2); border-radius: 4px; padding: 0 8px; user-select: text; }
+.dlg-btns { display: flex; justify-content: flex-end; gap: 6px; }
+.dlg-btns button { padding: 4px 14px; border: 1px solid var(--line-2); }
 .gbody { flex: 1; display: flex; align-items: flex-start; gap: 2px; }
 .gbody.rows { flex-direction: column; gap: 4px; padding-top: 4px; }
 .gname { text-align: center; color: var(--muted); font-size: 11px; padding: 2px 0 4px; }
@@ -170,7 +189,8 @@ button.sm.color-btn span { margin-top: -5px; font-weight: 600; }
 .swatch:hover { outline: 2px solid var(--accent); }
 .layout-grid { display: grid; grid-template-columns: repeat(3, 118px); gap: 8px; padding: 6px; }
 .layout-card { flex-direction: column; padding: 4px; border: 1px solid var(--line); }
-.layout-card .lc-frame { width: 104px; height: 58px; background: #fff; border: 1px solid var(--line-2); position: relative; }
+.layout-card .lc-frame { width: 104px; height: 58px; background: #fff; border: 1px solid var(--line-2); position: relative; overflow: hidden; pointer-events: none; }
+.layout-card span { max-width: 108px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layout-card .lc-frame i { position: absolute; background: #d9d7d5; border-radius: 1px; }
 .table-grid { display: grid; grid-template-columns: repeat(10, 18px); gap: 2px; padding: 6px 8px; }
 .table-grid span { width: 18px; height: 18px; border: 1px solid var(--line-2); background: #fff; }
@@ -230,3 +250,4 @@ button.sm.color-btn span { margin-top: -5px; font-weight: 600; }
   padding: 10px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.2); animation: toast-in .25s ease-out;
 }
 @keyframes toast-in { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+body.tpl-mode #notesBox { display: none; }

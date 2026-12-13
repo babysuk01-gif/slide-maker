@@ -169,14 +169,19 @@ ipcMain.handle('open-path', (_e, p) => shell.openPath(p));
 const autosavePath = () => path.join(app.getPath('userData'), 'autosave.json');
 ipcMain.handle('autosave-read', async () => { try { return await fsp.readFile(autosavePath(), 'utf8'); } catch { return null; } });
 // 창이 사라지기 직전에 화면이 부르는 "바로 저장" (기다리지 않고 그 자리에서 씀)
-ipcMain.on('save-sync', (e, { box, path: p, fileText }) => {
+ipcMain.on('save-sync', (e, { box, path: p, fileText, layouts }) => {
   try {
     const w = (f, d) => { fs.writeFileSync(f + '.tmp', d); fs.renameSync(f + '.tmp', f); };
     w(autosavePath(), box);
     if (p && fileText) w(p, fileText);
+    if (layouts) w(layoutsPath(), layouts);
     e.returnValue = true;
   } catch (err) { console.error(err); e.returnValue = false; }
 });
+// 슬라이드 템플릿 (새 슬라이드 모양, 사용자가 고친 것) — %APPDATA%\slidemaker\layouts.json
+const layoutsPath = () => path.join(app.getPath('userData'), 'layouts.json');
+ipcMain.handle('layouts-read', async () => { try { return await fsp.readFile(layoutsPath(), 'utf8'); } catch { return null; } });
+ipcMain.handle('layouts-write', async (_e, text) => { await writeAtomic(layoutsPath(), text); return true; });
 ipcMain.handle('autosave-write', async (_e, text) => { await writeAtomic(autosavePath(), text); return true; });
 
 // 클립보드 (그림 붙여넣기용)
