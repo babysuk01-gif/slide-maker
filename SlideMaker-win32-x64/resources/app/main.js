@@ -50,6 +50,7 @@ function createWindow() {
     width: 1400, height: 880, minWidth: 900, minHeight: 560,
     backgroundColor: '#f3f2f1',
     title: '슬라이드 메이커',
+    icon: path.join(__dirname, 'icon.ico'),
     autoHideMenuBar: true,
     ...(HIDE ? { x: -30000, y: -30000, show: false, skipTaskbar: true, focusable: false } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, ...(HIDE ? { backgroundThrottling: false } : {}) },

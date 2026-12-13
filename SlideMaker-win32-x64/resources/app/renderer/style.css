@@ -21,7 +21,7 @@ svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor
 
 /* 제목 줄 */
 .titlebar { height: 36px; background: var(--accent); color: #fff; display: flex; align-items: center; gap: 8px; padding: 0 8px; flex: none; }
-.logo { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; background: #fff; color: var(--accent); font-weight: 800; font-size: 14px; }
+.logo { display: block; width: 24px; height: 24px; filter: drop-shadow(0 0 1.5px rgba(255,255,255,.9)); }
 .qat { display: flex; gap: 2px; }
 .qat button { color: #fff; padding: 4px; }
 .qat button:hover { background: rgba(255,255,255,.18); }
