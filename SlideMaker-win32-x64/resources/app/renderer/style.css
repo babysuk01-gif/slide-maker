@@ -37,6 +37,16 @@ svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor
 .file-tab:hover { background: #a8341a; }
 
 /* 리본 */
+#app { position: relative; }
+.ribbon { position: relative; }
+.ribbon-toggle { position: absolute; right: 6px; bottom: 4px; z-index: 2; width: 24px; height: 22px; padding: 0; justify-content: center; color: var(--muted); }
+.ribbon-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* 접힌 리본: 탭만 보이고, 탭을 누르면 잠깐 위에 떠서 보임 */
+body.ribbon-collapsed .ribbon { display: none; }
+body.ribbon-collapsed .tabs { padding-bottom: 2px; }
+body.ribbon-collapsed .tab.active:not(.peek)::after { display: none; }
+body.ribbon-collapsed .tab.active:not(.peek) { color: inherit; font-weight: normal; }
+body.ribbon-collapsed.ribbon-peek .ribbon { display: block; position: absolute; left: 0; right: 0; z-index: 250; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
 .ribbon { background: var(--panel); border-bottom: 1px solid var(--line); margin: 0 8px; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.08); flex: none; height: 104px; overflow: hidden; }
 .panel { display: flex; height: 100%; padding: 4px 4px 0; overflow-x: auto; overflow-y: hidden; }
 .group { display: flex; flex-direction: column; padding: 0 6px; border-right: 1px solid var(--line); flex: none; }

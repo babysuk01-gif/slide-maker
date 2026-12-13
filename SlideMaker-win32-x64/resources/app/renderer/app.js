@@ -1337,6 +1337,27 @@ const CMD = {
   toggleNotes: () => { $('chkNotes').checked = !$('chkNotes').checked; applyNotes(); },
   closeBackstage, exportPptx: () => exportPptx(), exportPdf: () => exportPdf(),
 };
+// ---------- 리본 접기 ----------
+let ribbonCollapsed = false, ribbonPeek = false;
+const CHEV_UP = '<svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>';
+const PIN = '<svg viewBox="0 0 24 24"><path d="M9 4h6l-1 5 3 3H7l3-3z"/><path d="M12 12v8"/></svg>';
+function setRibbonCollapsed(on) {
+  ribbonCollapsed = on;
+  localStorage.setItem('ribbonCollapsed', on ? '1' : '0');
+  document.body.classList.toggle('ribbon-collapsed', on);
+  setRibbonPeek(false);
+}
+function setRibbonPeek(on) {
+  ribbonPeek = on && ribbonCollapsed;
+  document.body.classList.toggle('ribbon-peek', ribbonPeek);
+  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('peek', ribbonPeek && x.classList.contains('active')));
+  const tg = $('ribbonToggle');
+  tg.innerHTML = ribbonCollapsed ? PIN : CHEV_UP;
+  tg.title = ribbonCollapsed ? '리본 고정 (Ctrl+F1)' : '리본 접기 (Ctrl+F1)';
+  if (ribbonPeek) $('ribbon').style.top = $('tabs').getBoundingClientRect().bottom + 'px';
+  else $('ribbon').style.top = '';
+}
+
 function setView(v) {
   if (editing) finishEdit();
   view = v;
@@ -1393,11 +1414,19 @@ function setupRibbon() {
   }
   $('transDur').addEventListener('change', () => { const v = clamp(+$('transDur').value || 0.7, 0.1, 10); change(() => (S().transition = { ...(S().transition || { type: 'none' }), dur: v })); });
 
-  document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => {
-    if (t.dataset.tab === 'file') return openBackstage('new');
-    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
-    document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== t.dataset.tab));
-  }));
+  document.querySelectorAll('.tab').forEach((t) => {
+    t.addEventListener('click', () => {
+      if (t.dataset.tab === 'file') return openBackstage('new');
+      const same = t.classList.contains('active');
+      document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
+      document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== t.dataset.tab));
+      if (ribbonCollapsed) setRibbonPeek(!(same && ribbonPeek));
+    });
+    // 탭을 두 번 누르면 리본 접기/펴기 (파워포인트처럼)
+    t.addEventListener('dblclick', () => { if (t.dataset.tab !== 'file') setRibbonCollapsed(!ribbonCollapsed); });
+  });
+  $('ribbonToggle').addEventListener('click', () => setRibbonCollapsed(!ribbonCollapsed));
+  setRibbonCollapsed(localStorage.getItem('ribbonCollapsed') === '1');
   document.querySelectorAll('.bs-item[data-bs]').forEach((b) => b.addEventListener('click', () => bsPage(b.dataset.bs)));
 
   $('chkGrid').onchange = () => { showGrid = $('chkGrid').checked; renderStage(); };
@@ -1411,12 +1440,14 @@ function setupEvents() {
   document.addEventListener('mousedown', (e) => {
     if (e.target.closest('button') && !e.target.closest('.backstage')) e.preventDefault();
     if (!e.target.closest('#popup') && !e.target.closest('[data-cmd$="Menu"], [data-cmd="fontColor"]')) closePopup();
+    if (ribbonPeek && !e.target.closest('#ribbon, #tabs, #popup')) setRibbonPeek(false);
   }, true);
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-cmd]');
     if (!b || b.disabled) return;
     const f = CMD[b.dataset.cmd];
     if (f) f(b.dataset.arg, b);
+    if (ribbonPeek && b.closest('#ribbon') && !/Menu$|^fontColor$/.test(b.dataset.cmd)) setRibbonPeek(false);
   });
   document.addEventListener('selectionchange', () => { if (!editing) return; saveRange(); updateRibbon(); });
 
@@ -1578,6 +1609,8 @@ function onKey(e) {
   if (!$('backstage').classList.contains('hidden')) { if (k === 'Escape') closeBackstage(); return; }
   if (!$('popup').classList.contains('hidden') && k === 'Escape') { closePopup(); return; }
   if (k === 'F5') { e.preventDefault(); return startShow(e.shiftKey); }
+  if (ctrl && k === 'F1') { e.preventDefault(); return setRibbonCollapsed(!ribbonCollapsed); }
+  if (k === 'Escape' && ribbonPeek) { setRibbonPeek(false); return; }
   if (ctrl && lk === 's') { e.preventDefault(); return save(e.shiftKey); }
   if (ctrl && lk === 'o') { e.preventDefault(); return openDoc(); }
   if (ctrl && lk === 'n' && !e.shiftKey) { e.preventDefault(); return newDocument(doc.theme); }
