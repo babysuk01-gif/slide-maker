@@ -1,6 +1,6 @@
 # 슬라이드 메이커 (SlideMaker)
 
-파워포인트처럼 쓰는 발표 자료 만들기 앱. 리본 메뉴(홈·삽입·디자인·전환·슬라이드 쇼·보기), 왼쪽 슬라이드 목록, 가운데 편집 화면, 아래 메모.
+파워포인트처럼 쓰는 발표 자료 만들기 앱. 스크리브너식 글자 메뉴 막대 + 한 줄 도구 모음, 슬라이드 템플릿 편집(%APPDATA%\slidemaker\layouts.json), 왼쪽 슬라이드 목록, 가운데 편집 화면, 아래 메모.
 텍스트·도형·선·그림·표, 테마 8개, 화면 전환, 슬라이드 쇼(F5), 자동 저장, `.slides` 파일 저장/열기, **.pptx·PDF로 내보내기**. (.pptx 열기는 아직 없음)
 
 ## 코드 위치와 수정 방법
@@ -23,7 +23,7 @@
 - `main.js`: 창, `app://` 프로토콜(app/ = 앱 파일, data/ = userData), 코드 변경 감시.
 - `preload.js`: `window.api`.
 - `renderer/`: index.html · style.css · update.js(업데이트 알림, 손대지 않아도 됨)
-  - `app.js`: 편집기 전체(상태·실행 취소·선택/이동/크기/회전·글자 편집·리본 명령·슬라이드 쇼·파일). 시험용 `window.SM`.
+  - `app.js`: 편집기 전체(상태·실행 취소·선택/이동/크기/회전·글자 편집·메뉴·도구 모음 명령·템플릿 편집(tplMode)·슬라이드 쇼·파일). 시험용 `window.SM`.
   - `render.js`: 슬라이드 그리기(편집·미리 보기·쇼·PDF 공용), 테마·도형 모양.
   - `export.js`: pptx 만들기(pptxgenjs) · PDF 인쇄 화면.
   - `vendor/pptxgen.bundle.js`: pptxgenjs 브라우저용 파일(node_modules에서 복사해 git에 넣음).
