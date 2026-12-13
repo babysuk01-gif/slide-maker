@@ -25,14 +25,16 @@ svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor
 .qat { display: flex; gap: 2px; }
 .qat button { color: #fff; padding: 4px; }
 .qat button:hover { background: rgba(255,255,255,.18); }
-.doc-title { position: absolute; left: 50%; transform: translateX(-50%); font-size: 13px; }
+.doc-title { position: absolute; left: 50%; transform: translateX(-50%); font-size: 13px; pointer-events: none; white-space: nowrap; }
+@media (max-width: 1300px) { .doc-title { position: static; transform: none; margin-left: auto; padding-right: 6px; overflow: hidden; text-overflow: ellipsis; min-width: 0; } }
 .dirty-mark { margin-left: 6px; opacity: .85; font-size: 11px; }
 
 /* 메뉴 막대 (스크리브너처럼 글자 메뉴) */
 #app { position: relative; }
-.menubar { display: flex; gap: 0; background: var(--bg); padding: 2px 6px; flex: none; border-bottom: 1px solid var(--line); }
-.mb-item { padding: 3px 10px; border-radius: 3px; font-size: 13px; }
-.mb-item.open { background: var(--sel); }
+.menubar { display: flex; gap: 0; margin-left: 4px; position: relative; z-index: 1; }
+.mb-item { padding: 4px 10px; border-radius: 4px; font-size: 13px; color: #fff; }
+.mb-item:hover { background: rgba(255,255,255,.18); }
+.mb-item.open, .mb-item:active { background: rgba(255,255,255,.28); }
 
 /* 한 줄 도구 모음 */
 .toolbar { display: flex; align-items: center; gap: 1px; background: var(--panel); border-bottom: 1px solid var(--line); padding: 4px 8px; flex: none; overflow-x: auto; overflow-y: hidden; white-space: nowrap; }
