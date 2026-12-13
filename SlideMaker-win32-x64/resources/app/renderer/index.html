@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>슬라이드 메이커</title>
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' app:; img-src 'self' app: data: blob:; script-src 'self' app: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' app: data: blob:; media-src 'self' app: blob:" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="page">
+    <h1>슬라이드 메이커</h1>
+    <p class="muted">새 앱이 준비됐어요. <span id="ver"></span></p>
+  </main>
+
+  <!-- 코드 업데이트 자동 반영 알림 (템플릿 기본, 버튼 없음) -->
+  <div class="update-toast hidden" id="updateToast">
+    <span id="updateText">✨ 업데이트됐어요</span>
+  </div>
+
+  <!-- import map은 CSP에 막히니 쓰지 말 것. node_modules는 '../node_modules/...' 상대 경로로 import -->
+  <script type="module" src="update.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

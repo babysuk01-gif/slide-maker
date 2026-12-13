@@ -1,0 +1,24 @@
+# 슬라이드 메이커 (SlideMaker)
+
+(무엇을 하는 앱인지 한두 줄로 적을 것)
+
+## 코드 위치와 수정 방법
+- 만든 날: 2026-12-13, 템플릿 `~/.claude/templates/electron-app`에서 시작.
+- **진짜 코드 = `SlideMaker-win32-x64/resources/app/`** (asar 안 씀 → exe가 켤 때마다 이 파일을 읽음). 여기서 직접 고친다. 다시 빌드할 필요 없음.
+- 사용자는 바탕화면 `슬라이드 메이커.lnk` → `SlideMaker.exe`로 실행.
+- **자동 반영:** main.js `watchCode()`가 앱 폴더를 감시 → 코드가 바뀐 뒤 **commit하면** 켜져 있는 창이 **바로 스스로** 저장 → 새로고침/다시 시작(고치는 중간엔 안 바뀜). **일을 끝내면 꼭 commit** (그래야 반영됨).
+  renderer/·preload.js = 새로고침, main.js·package.json = 다시 시작. 버튼 없음(사용자 요청 2026-12-13: "바로 새로고침해버려"). 한글 조합 중인 한 글자만 기다림.
+  반영 뒤 스크롤·입력 칸 커서는 자동으로 되살림. 저장할 게 있으면 `window.beforeAppUpdate = async () => {...}`, 더 되살릴 게 있으면(열린 문서 등) `window.afterAppUpdate = () => {...}`. 코드 = renderer/update.js.
+- **변경 기록 = 이 폴더 루트의 git** (main). 고칠 때마다 한국어 메시지로 commit. 작성자는 local config.
+- 테스트: 사용자 앱은 그대로 두고 **`APP_TEST_HIDE=1`** 환경 변수를 붙여 `SlideMaker.exe --user-data-dir=<임시 폴더> --remote-debugging-port=<포트>`로 따로 띄움.
+  (APP_TEST_HIDE=1 = 창이 화면 밖에 포커스 없이·작업 표시줄 없이·소리 꺼서 뜸 → 사용자 작업 방해 안 함. CDP 검사·스크린샷은 됨. 사용자 화면에 보여 줘야 할 때만 묻고 빼기)
+  끝나면 그 테스트 프로세스만 종료(명령줄의 임시 폴더로 찾기).
+- 라이브러리가 필요하면 `resources/app`에서 `npm.cmd install <패키지>` → import는 `../node_modules/...` 상대 경로 (import map은 CSP에 막힘).
+
+## 데이터
+- `%APPDATA%\slidemaker\` (package.json의 name). name을 바꾸면 저장 위치가 바뀌어 데이터가 사라지니 그대로 둘 것.
+
+## 구조
+- `main.js`: 창, `app://` 프로토콜(app/ = 앱 파일, data/ = userData), 코드 변경 감시.
+- `preload.js`: `window.api`.
+- `renderer/`: index.html · style.css · app.js(화면 코드) · update.js(업데이트 알림, 손대지 않아도 됨).

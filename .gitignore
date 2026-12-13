@@ -1,0 +1,10 @@
+# 코드와 문서만 기록 (exe, Electron 파일, node_modules 제외)
+/*
+!/.gitignore
+!/CLAUDE.md
+!/SlideMaker-win32-x64/
+/SlideMaker-win32-x64/*
+!/SlideMaker-win32-x64/resources/
+/SlideMaker-win32-x64/resources/*
+!/SlideMaker-win32-x64/resources/app/
+/SlideMaker-win32-x64/resources/app/node_modules/
