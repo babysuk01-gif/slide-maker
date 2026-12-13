@@ -1,7 +1,7 @@
 :root {
-  --accent: #c43e1c; --accent-2: #d35230; --accent-soft: #fbe3dc;
-  --bg: #f3f2f1; --panel: #ffffff; --line: #e1dfdd; --line-2: #c8c6c4; --text: #252423; --muted: #605e5c;
-  --hover: #edebe9; --press: #e1dfdd; --sel: #fde7e0; --work: #e6e6e6;
+  --accent: #4f7a6f; --accent-2: #5f8a7f; --accent-soft: #e2ece8;
+  --bg: #f4f3ef; --panel: #ffffff; --line: #e1dfdd; --line-2: #c8c6c4; --text: #252423; --muted: #605e5c;
+  --hover: #ebe9e4; --press: #e0ded8; --sel: #e2ece8; --work: #e7e5e0;
   --panel-2: #ffffff;
 }
 * { box-sizing: border-box; }
@@ -10,7 +10,7 @@ body { background: var(--bg); color: var(--text); font-family: "Segoe UI", "Malg
 button { font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 4px; padding: 3px 6px; cursor: default; display: inline-flex; align-items: center; gap: 4px; }
 button:hover { background: var(--hover); }
 button:active { background: var(--press); }
-button.on { background: var(--sel); border-color: #f2b9a8; }
+button.on { background: var(--sel); border-color: #b7cfc7; }
 button:disabled { opacity: .4; }
 select, input { font: inherit; color: inherit; }
 .hidden { display: none !important; }
@@ -20,8 +20,8 @@ svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor
 #app { display: flex; flex-direction: column; height: 100vh; }
 
 /* 제목 줄 */
-.titlebar { height: 36px; background: var(--accent); color: #fff; display: flex; align-items: center; gap: 8px; padding: 0 8px; flex: none; }
-.logo { display: block; width: 24px; height: 24px; filter: drop-shadow(0 0 1.5px rgba(255,255,255,.9)); }
+.titlebar { height: 36px; background: #eceae4; color: #2f2e2c; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; padding: 0 8px; flex: none; }
+.logo { display: block; width: 24px; height: 24px;  }
 .qat { display: flex; gap: 2px; }
 .qat button { color: #fff; padding: 4px; }
 .qat button:hover { background: rgba(255,255,255,.18); }
@@ -32,9 +32,9 @@ svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor
 /* 메뉴 막대 (스크리브너처럼 글자 메뉴) */
 #app { position: relative; }
 .menubar { display: flex; gap: 0; margin-left: 4px; position: relative; z-index: 1; }
-.mb-item { padding: 4px 10px; border-radius: 4px; font-size: 13px; color: #fff; }
-.mb-item:hover { background: rgba(255,255,255,.18); }
-.mb-item.open, .mb-item:active { background: rgba(255,255,255,.28); }
+.mb-item { padding: 4px 10px; border-radius: 4px; font-size: 13px; color: #2f2e2c; }
+.mb-item:hover { background: rgba(0,0,0,.06); }
+.mb-item.open, .mb-item:active { background: rgba(0,0,0,.1); }
 
 /* 한 줄 도구 모음 */
 .toolbar { display: flex; align-items: center; gap: 1px; background: var(--panel); border-bottom: 1px solid var(--line); padding: 4px 8px; flex: none; overflow-x: auto; overflow-y: hidden; white-space: nowrap; }
@@ -55,7 +55,7 @@ svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor
 .tpl-bar button { border: 1px solid var(--line-2); background: #fff; padding: 3px 10px; }
 .tpl-bar .grow, .grow { flex: 1; }
 button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-button.primary:hover { background: #a8341a; }
+button.primary:hover { background: #3f665c; }
 body.tpl-mode .stage-wrap { background: #e9e3da; }
 body.tpl-mode .thumb { flex-direction: column; align-items: stretch; gap: 2px; }
 body.tpl-mode .thumb .tname { width: auto; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
@@ -104,7 +104,7 @@ button.sm.color-btn span { margin-top: -5px; font-weight: 600; }
 .theme-card .tc-name { position: absolute; right: 5px; bottom: 3px; font-size: 9px; opacity: .8; }
 .trans-gallery { display: flex; gap: 2px; }
 .trans-gallery button { flex-direction: column; width: 64px; height: 70px; justify-content: center; }
-.trans-gallery .tg-ico { width: 40px; height: 28px; border: 1px solid var(--line-2); border-radius: 3px; background: linear-gradient(135deg, #fff, #f6d3c8); position: relative; overflow: hidden; display: grid; place-items: center; font-size: 15px; color: var(--accent); }
+.trans-gallery .tg-ico { width: 40px; height: 28px; border: 1px solid var(--line-2); border-radius: 3px; background: linear-gradient(135deg, #fff, #d3e3dd); position: relative; overflow: hidden; display: grid; place-items: center; font-size: 15px; color: var(--accent); }
 
 /* 작업 영역 */
 .workspace { flex: 1; display: flex; min-height: 0; margin-top: 6px; }
@@ -114,7 +114,7 @@ button.sm.color-btn span { margin-top: -5px; font-weight: 600; }
 .thumb .tnum .hid { display: block; font-size: 9px; color: var(--accent); }
 .thumb .frame { position: relative; border: 2px solid transparent; border-radius: 4px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--line-2); flex: none; }
 .thumb.cur .frame { border-color: var(--accent); box-shadow: none; }
-.thumb:hover:not(.cur) .frame { border-color: #f1a993; }
+.thumb:hover:not(.cur) .frame { border-color: #a9c6bd; }
 .thumb.hidden-slide .frame { opacity: .5; }
 .thumb .frame .slide-render { transform-origin: 0 0; position: absolute; left: 0; top: 0; pointer-events: none; }
 .thumb.drop-before .frame { box-shadow: 0 -4px 0 -1px var(--accent); }
@@ -199,7 +199,7 @@ button.sm.color-btn span { margin-top: -5px; font-weight: 600; }
 .table-grid span.on { background: var(--accent-soft); border-color: var(--accent); }
 
 .toast { position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%); background: #323130; color: #fff; padding: 9px 16px; border-radius: 6px; z-index: 900; font-size: 13px; display: flex; gap: 12px; align-items: center; }
-.toast button { color: #f6b8a6; text-decoration: underline; }
+.toast button { color: #a9d6c8; text-decoration: underline; }
 
 /* 백스테이지 */
 .backstage { position: fixed; inset: 0; z-index: 300; display: flex; background: #fff; }

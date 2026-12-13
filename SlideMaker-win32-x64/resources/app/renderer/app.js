@@ -188,6 +188,13 @@ function applyZoom() {
   $('stage').style.width = doc.w * zoom + 'px';
   $('stage').style.height = doc.h * zoom + 'px';
   $('slide').style.transform = `scale(${zoom})`;
+  // 슬라이드를 편집 칸 가운데가 아니라 창(모니터) 가운데에 오게 살짝 옮김 — 자리가 남을 때만
+  const wrap = $('stageWrap'), st = $('stage');
+  st.style.left = '0px';
+  const wr = wrap.getBoundingClientRect();
+  const free = wrap.clientWidth - doc.w * zoom - 60;
+  const want = innerWidth / 2 - (wr.left + wrap.clientWidth / 2);
+  st.style.left = (view === 'normal' && free > 0 ? clamp(want, -free / 2, free / 2) : 0) + 'px';
   $('ovLayer').style.setProperty('--z', zoom);
   $('zoomRange').value = Math.round(zoom * 100);
   $('zoomPct').textContent = Math.round(zoom * 100) + '%';

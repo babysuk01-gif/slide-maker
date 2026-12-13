@@ -48,7 +48,7 @@ function registerProtocol() {
 function createWindow() {
   const win = new BrowserWindow({
     width: 1400, height: 880, minWidth: 900, minHeight: 560,
-    backgroundColor: '#f3f2f1',
+    backgroundColor: '#f4f3ef',
     title: '슬라이드 메이커',
     icon: path.join(__dirname, 'icon.ico'),
     autoHideMenuBar: true,
