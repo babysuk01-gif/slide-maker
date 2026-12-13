@@ -26,8 +26,7 @@
     <span class="sep"></span>
     <select id="fontSel" class="tb-font" title="글꼴"></select>
     <select id="weightSel" class="tb-weight" title="굵기"><option value="normal">보통</option><option value="bold">굵게</option></select>
-    <input id="sizeSel" class="tb-size" list="sizeList" title="글꼴 크기" />
-    <datalist id="sizeList"></datalist>
+    <span class="tb-sizebox"><input id="sizeSel" class="tb-size" title="글꼴 크기 (숫자를 직접 써도 돼요)" /><button data-cmd="fontSizeMenu" title="글꼴 크기 목록">▾</button></span>
     <span class="sep"></span>
     <button data-cmd="bold" class="tb-txt" title="굵게 (Ctrl+B)"><b>B</b></button>
     <button data-cmd="italic" class="tb-txt" title="기울임꼴 (Ctrl+I)"><i style="font-family:Georgia,serif">I</i></button>
@@ -148,6 +147,7 @@
         <tr><td>Ctrl+N</td><td>새 슬라이드</td></tr>
         <tr><td>Ctrl+Shift+N</td><td>새 프레젠테이션</td></tr>
         <tr><td>Ctrl+F1</td><td>도구 모음 숨기기/보이기</td></tr>
+        <tr><td>Ctrl+,</td><td>설정 (기본 글자 크기)</td></tr>
         <tr><td>Ctrl+D</td><td>복제</td></tr>
         <tr><td>Ctrl+A</td><td>모두 선택</td></tr>
         <tr><td>Shift+클릭</td><td>여러 개 선택</td></tr>
@@ -172,6 +172,14 @@
 <!-- 팝업 메뉴 -->
 <div class="popup hidden" id="popup"></div>
 <div class="popup hidden" id="popup2"></div>
+<div class="dlg-back hidden" id="setDlg"><div class="dlg">
+  <b style="font-size:15px">설정</b>
+  <div class="muted">새로 만드는 슬라이드·글 상자에 쓰이는 기본 글자 크기예요.</div>
+  <label class="set-row">제목 글자 크기 <input id="setTitle" type="number" min="1" max="400" step="1" /></label>
+  <label class="set-row">본문(내용) 글자 크기 <input id="setBody" type="number" min="1" max="400" step="1" /></label>
+  <label class="set-chk"><input id="setDoc" type="checkbox" /> 지금 열린 문서의 제목·내용 칸에도 적용</label>
+  <div class="dlg-btns"><button class="primary" data-cmd="settingsOk">확인</button><button data-cmd="settingsCancel">취소</button></div>
+</div></div>
 <div class="dlg-back hidden" id="dlg"><div class="dlg"><div id="dlgTitle"></div><input id="dlgInput" /><div class="dlg-btns"><button id="dlgOk" class="primary">확인</button><button id="dlgCancel">취소</button></div></div></div>
 <div class="toast hidden" id="toast"></div>
 <input type="file" id="imgInput" accept="image/*" multiple hidden />

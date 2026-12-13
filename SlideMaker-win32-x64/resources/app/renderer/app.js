@@ -10,7 +10,10 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const round = (v) => Math.round(v * 10) / 10;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96, 120];
+const SIZES = [8, 9, 10, 10.5, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 28, 30, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96, 120];
+// 기본 글자 크기 (설정에서 바꿈)
+const DEF_FALLBACK = { title: 30, body: 15 };
+let DEF = (() => { try { return { ...DEF_FALLBACK, ...JSON.parse(localStorage.getItem('textDefaults') || '{}') }; } catch { return { ...DEF_FALLBACK }; } })();
 const CLIP_MARK = 'SLIDEMAKER-CLIP:';
 
 // ---------- 아이콘 ----------
@@ -71,20 +74,20 @@ const BUILTIN = [['title', '제목 슬라이드'], ['titleContent', '제목 및 
 const LAYOUTS = [['title', '제목 슬라이드'], ['titleContent', '제목 및 내용'], ['section', '구역 머리글'], ['twoContent', '콘텐츠 2개'], ['titleOnly', '제목만'], ['blank', '빈 화면']];
 function layoutEls(kind, W, H) {
   const T = (x, y, w, h, extra) => ({ id: uid(), type: 'text', x: round(x * W), y: round(y * H), w: round(w * W), h: round(h * H), rot: 0, html: '', ...extra });
-  const title = T(0.07, 0.06, 0.86, 0.17, { role: 'title', ph: '제목을 입력하세요', size: 36, valign: 'middle' });
+  const title = T(0.07, 0.06, 0.86, 0.17, { role: 'title', ph: '제목을 입력하세요', size: DEF.title, valign: 'middle' });
   switch (kind) {
     case 'title': return [
-      T(0.125, 0.2, 0.75, 0.32, { role: 'title', ph: '제목을 입력하세요', size: 48, align: 'center', valign: 'bottom' }),
-      T(0.125, 0.55, 0.75, 0.2, { ph: '부제목을 입력하세요', size: 24, align: 'center' }),
+      T(0.125, 0.2, 0.75, 0.32, { role: 'title', ph: '제목을 입력하세요', size: DEF.title, align: 'center', valign: 'bottom' }),
+      T(0.125, 0.55, 0.75, 0.2, { ph: '부제목을 입력하세요', size: DEF.body, align: 'center' }),
     ];
-    case 'titleContent': return [title, T(0.07, 0.26, 0.86, 0.66, { ph: '텍스트를 입력하세요', size: 24, list: 'bullet' })];
+    case 'titleContent': return [title, T(0.07, 0.26, 0.86, 0.66, { ph: '텍스트를 입력하세요', size: DEF.body, list: 'bullet' })];
     case 'section': return [
-      T(0.07, 0.28, 0.86, 0.3, { role: 'title', ph: '구역 제목을 입력하세요', size: 44, valign: 'bottom' }),
-      T(0.07, 0.6, 0.86, 0.15, { ph: '텍스트를 입력하세요', size: 20 }),
+      T(0.07, 0.28, 0.86, 0.3, { role: 'title', ph: '구역 제목을 입력하세요', size: DEF.title, valign: 'bottom' }),
+      T(0.07, 0.6, 0.86, 0.15, { ph: '텍스트를 입력하세요', size: DEF.body }),
     ];
     case 'twoContent': return [title,
-      T(0.07, 0.26, 0.42, 0.66, { ph: '텍스트를 입력하세요', size: 22, list: 'bullet' }),
-      T(0.51, 0.26, 0.42, 0.66, { ph: '텍스트를 입력하세요', size: 22, list: 'bullet' })];
+      T(0.07, 0.26, 0.42, 0.66, { ph: '텍스트를 입력하세요', size: DEF.body, list: 'bullet' }),
+      T(0.51, 0.26, 0.42, 0.66, { ph: '텍스트를 입력하세요', size: DEF.body, list: 'bullet' })];
     case 'titleOnly': return [title];
     default: return [];
   }
@@ -514,8 +517,8 @@ function setHighlight(c) {
   markDirty(); renderAll();
 }
 const TEXT_STYLES = [
-  ['큰 제목', { size: 44, bold: true }], ['제목', { size: 32, bold: true }], ['부제목', { size: 24, bold: false }],
-  ['본문', { size: 18, bold: false }], ['작은 글씨', { size: 14, bold: false }], ['강조', { size: 20, bold: true, accent: true }],
+  ['큰 제목', { size: 44, bold: true }], ['제목', { size: 'title', bold: true }], ['부제목', { size: 24, bold: false }],
+  ['본문', { size: 'body', bold: false }], ['작은 글씨', { size: 14, bold: false }], ['강조', { size: 20, bold: true, accent: true }],
 ];
 function applyTextStyle(i) {
   const st = TEXT_STYLES[i]?.[1]; if (!st) return;
@@ -525,11 +528,22 @@ function applyTextStyle(i) {
   pushUndo();
   for (const el of els) {
     wholeText(el, () => { if (document.queryCommandState('bold') !== st.bold) exec('bold'); });
-    el.size = st.size;
+    el.size = typeof st.size === 'string' ? DEF[st.size] : st.size;
     el.html = stripInline(stripInline(el.html, 'font-size'), 'color');
     el.color = st.accent ? theme(doc).accent : null;
   }
   markDirty(); renderAll();
+}
+function sizeList(anchor) {
+  if (openMenuName === 'size') return closePopup();
+  const now = +$('sizeSel').value;
+  openPopup(anchor, (p) => {
+    p.classList.add('size-list');
+    for (const v of SIZES) p.appendChild(mi(String(v) + (v === DEF.title ? '  (제목 기본)' : v === DEF.body ? '  (본문 기본)' : ''), () => setSize(v), { check: v === now }));
+  });
+  openMenuName = 'size';
+  const on = $('popup').querySelector('.mi.on, .mi .ck:not(:empty)');
+  on?.scrollIntoView({ block: 'center' });
 }
 const setProp = (prop, val) => { const els = textTargets(); if (els.length) change(() => els.forEach((el) => (el[prop] = val))); };
 
@@ -539,8 +553,8 @@ function addElement(el, edit) {
   change(() => { S().elements.push(el); sel = [el.id]; });
   if (edit) startEdit(el.id);
 }
-const newTextBox = (x, y, w, h) => ({ id: uid(), type: 'text', x: round(x), y: round(y), w: round(w), h: round(h), rot: 0, html: '', size: 18, autofit: true });
-const newShape = (kind, x, y, w, h) => ({ id: uid(), type: 'shape', shape: kind, x: round(x), y: round(y), w: round(w), h: round(h), rot: 0, html: '', size: 18, align: 'center', valign: 'middle' });
+const newTextBox = (x, y, w, h) => ({ id: uid(), type: 'text', x: round(x), y: round(y), w: round(w), h: round(h), rot: 0, html: '', size: DEF.body, autofit: true });
+const newShape = (kind, x, y, w, h) => ({ id: uid(), type: 'shape', shape: kind, x: round(x), y: round(y), w: round(w), h: round(h), rot: 0, html: '', size: DEF.body, align: 'center', valign: 'middle' });
 function setInsertMode(m) {
   if (editing) finishEdit();
   insertMode = m;
@@ -936,7 +950,7 @@ async function paste() {
 function openPopup(anchor, build, at, id = 'popup') {
   const p = $(id);
   if (id === 'popup') closePopup2();
-  p.innerHTML = '';
+  p.innerHTML = ''; p.className = 'popup';
   build(p);
   p.classList.remove('hidden');
   let x, y, top;
@@ -1506,6 +1520,8 @@ const CMD = {
     el.size = 14;
     addElement(el);
   },
+  fontSizeMenu: (a, btn) => sizeList(btn.parentElement),
+  settingsOk: () => closeSettings(true), settingsCancel: () => closeSettings(false),
   sizeMenu: (a, btn) => openPopup(btn, (p) => {
     p.appendChild(mi('와이드스크린 (16:9)', () => setSlideSize(960, 540), { on: doc.w / doc.h > 1.5 }));
     p.appendChild(mi('표준 (4:3)', () => setSlideSize(720, 540), { on: doc.w / doc.h < 1.5 }));
@@ -1561,7 +1577,8 @@ function buildMenu(name, p) {
         mi('다른 이름으로 저장…', () => save(true), { key: 'Ctrl+Shift+S' }),
         hr(),
         mi('PowerPoint 파일(.pptx)로 내보내기…', () => exportPptx()),
-        mi('PDF로 내보내기…', () => exportPdf(), { key: 'Ctrl+P' }));
+        mi('PDF로 내보내기…', () => exportPdf(), { key: 'Ctrl+P' }), hr(),
+        mi('설정…', openSettings, { key: 'Ctrl+,' }));
       break;
     case 'edit':
       add(mi('실행 취소', undo, { key: 'Ctrl+Z' }), mi('다시 실행', redo, { key: 'Ctrl+Y', disabled: !redoStack.length }), hr(),
@@ -1682,9 +1699,9 @@ function resetTemplates() {
 }
 function addPlaceholder(kind) {
   const W = doc.w, H = doc.h;
-  const el = kind === 'title' ? { ...newTextBox(W * 0.07, H * 0.06, W * 0.86, H * 0.17), role: 'title', ph: '제목을 입력하세요', size: 36, valign: 'middle' }
-    : kind === 'body' ? { ...newTextBox(W * 0.07, H * 0.26, W * 0.86, H * 0.66), ph: '텍스트를 입력하세요', size: 24, list: 'bullet' }
-      : { ...newTextBox(W * 0.2, H * 0.42, W * 0.6, H * 0.15), ph: '텍스트를 입력하세요', size: 20 };
+  const el = kind === 'title' ? { ...newTextBox(W * 0.07, H * 0.06, W * 0.86, H * 0.17), role: 'title', ph: '제목을 입력하세요', size: DEF.title, valign: 'middle' }
+    : kind === 'body' ? { ...newTextBox(W * 0.07, H * 0.26, W * 0.86, H * 0.66), ph: '텍스트를 입력하세요', size: DEF.body, list: 'bullet' }
+      : { ...newTextBox(W * 0.2, H * 0.42, W * 0.6, H * 0.15), ph: '텍스트를 입력하세요', size: DEF.body };
   el.autofit = false;
   addElement(el);
 }
@@ -1694,6 +1711,33 @@ async function editPlaceholderHint(el) {
 }
 function togglePlaceholder(el) {
   change(() => { if (el.ph) { delete el.ph; delete el.role; } else el.ph = '텍스트를 입력하세요'; });
+}
+
+// ---------- 설정 (기본 글자 크기) ----------
+// 템플릿의 개체 틀 크기를 기본값에 맞춤: 제목 개체 틀 → 제목 크기, 나머지 개체 틀 → 본문 크기
+function applyDefaultsToEls(els) {
+  for (const e of els) if (e.type === 'text' && e.ph) e.size = e.role === 'title' ? DEF.title : DEF.body;
+}
+function openSettings() {
+  closePopup();
+  $('setTitle').value = DEF.title; $('setBody').value = DEF.body; $('setDoc').checked = false;
+  $('setDlg').classList.remove('hidden');
+  setTimeout(() => $('setTitle').select());
+}
+function closeSettings(ok) {
+  $('setDlg').classList.add('hidden');
+  if (!ok) return;
+  const t = +$('setTitle').value, b = +$('setBody').value;
+  if (!(t > 0) || !(b > 0)) { toast('글자 크기는 0보다 큰 숫자로 넣어 주세요'); return; }
+  DEF = { title: clamp(t, 1, 400), body: clamp(b, 1, 400) };
+  localStorage.setItem('textDefaults', JSON.stringify(DEF));
+  // 저장된 템플릿에도 반영
+  const tplList = tplMode ? doc.slides : templates.slides;
+  tplList.forEach((t) => applyDefaultsToEls(t.elements));
+  if (!tplMode) saveTemplates(); else markDirty();
+  if ($('setDoc').checked && !tplMode) change(() => doc.slides.forEach((s) => applyDefaultsToEls(s.elements)));
+  else renderAll();
+  toast(`기본 글자 크기: 제목 ${DEF.title}, 본문 ${DEF.body}`);
 }
 
 // 글 한 줄 입력 창 (Electron은 prompt()를 지원하지 않음)
@@ -1731,8 +1775,8 @@ function setupToolbar() {
   const fs = $('fontSel');
   for (const [f, l] of FONTS) { const o = new Option(l, f); o.style.fontFamily = f; fs.add(o); }
   fs.onchange = () => setFont(fs.value);
-  $('sizeList').innerHTML = SIZES.map((s) => `<option value="${s}">`).join('');
   const sz = $('sizeSel');
+  sz.addEventListener('mousedown', () => setTimeout(() => sizeList(sz), 0));
   sz.addEventListener('change', () => setSize(sz.value));
   sz.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sz.blur(); } });
   $('weightSel').onchange = () => setBold($('weightSel').value === 'bold');
@@ -1749,7 +1793,7 @@ function setupToolbar() {
     const b = document.createElement('button');
     b.className = 'mb-item'; b.dataset.menu = k; b.textContent = l;
     b.onclick = () => (openMenuName === k ? closePopup() : openMenu(k, b));
-    b.onmouseenter = () => { if (openMenuName && openMenuName !== k) openMenu(k, b); };
+    b.onmouseenter = () => { if (openMenuName && openMenuName !== k && MENUS.some(([m]) => m === openMenuName)) openMenu(k, b); };
     mb.appendChild(b);
   }
   setToolbarHidden(localStorage.getItem('toolbarHidden') === '1');
@@ -1934,6 +1978,7 @@ function setupEvents() {
 
 function onKey(e) {
   if (!$('dlg').classList.contains('hidden')) return;
+  if (!$('setDlg').classList.contains('hidden')) { if (k === 'Escape') closeSettings(false); if (k === 'Enter') closeSettings(true); return; }
   if (show) return showKey(e);
   const k = e.key, ctrl = e.ctrlKey || e.metaKey, lk = k.length === 1 ? k.toLowerCase() : k;
   if (!$('backstage').classList.contains('hidden')) { if (k === 'Escape') closeBackstage(); return; }
@@ -1943,6 +1988,7 @@ function onKey(e) {
   if (k === 'Escape' && tplMode && !editing && !sel.length && !insertMode) { exitTemplateMode(); return; }
   if (ctrl && lk === 's') { e.preventDefault(); return save(e.shiftKey); }
   if (ctrl && lk === 'o') { e.preventDefault(); return openDoc(); }
+  if (ctrl && k === ',') { e.preventDefault(); return openSettings(); }
   if (ctrl && lk === 'n') { e.preventDefault(); return e.shiftKey ? newDocument(doc.theme) : addSlide(); }
   if (ctrl && lk === 'p') { e.preventDefault(); return exportPdf(); }
   if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
@@ -2004,6 +2050,11 @@ function onKey(e) {
   setupToolbar();
   setupEvents();
   await loadTemplates();
+  if (!localStorage.getItem('textDefaults')) {
+    localStorage.setItem('textDefaults', JSON.stringify(DEF));
+    templates.slides.forEach((t) => applyDefaultsToEls(t.elements));
+    saveTemplates();
+  }
   try {
     const raw = await window.api.autosaveRead();
     if (raw) {
@@ -2021,5 +2072,5 @@ window.SM = {
   doc: () => doc, cur: () => cur, sel: () => sel, editing: () => editing,
   exportPptx, exportPdf, buildPptx: () => buildPptx(doc, docName()),
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
-  loadDoc, setView, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
+  loadDoc, setView, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
 };
