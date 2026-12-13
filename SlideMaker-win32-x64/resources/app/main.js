@@ -1,6 +1,6 @@
 // 슬라이드 메이커 — 메인 프로세스
 // 템플릿 기본 기능: app:// 프로토콜, 코드 변경 알림(새로고침/다시 시작), userData 경로.
-const { app, BrowserWindow, ipcMain, protocol } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, dialog, clipboard, nativeImage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -37,7 +37,8 @@ function registerProtocol() {
     if (!target || !inside(base, target)) return new Response('forbidden', { status: 403 });
     try {
       const body = await fsp.readFile(target);
-      return new Response(body, { headers: { 'Content-Type': MIME[path.extname(target).toLowerCase()] || 'application/octet-stream' } });
+      // no-cache: 새로고침(코드 자동 반영) 때 예전 코드가 캐시에서 나오지 않게 (2026-12-13)
+      return new Response(body, { headers: { 'Content-Type': MIME[path.extname(target).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache, no-store' } });
     } catch {
       return new Response('not found', { status: 404 });
     }
@@ -46,14 +47,15 @@ function registerProtocol() {
 
 function createWindow() {
   const win = new BrowserWindow({
-    width: 1100, height: 760, minWidth: 600, minHeight: 400,
-    backgroundColor: '#14161c',
+    width: 1400, height: 880, minWidth: 900, minHeight: 560,
+    backgroundColor: '#f3f2f1',
     title: '슬라이드 메이커',
     autoHideMenuBar: true,
     ...(HIDE ? { x: -30000, y: -30000, show: false, skipTaskbar: true, focusable: false } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, ...(HIDE ? { backgroundThrottling: false } : {}) },
   });
   if (HIDE) { win.showInactive(); win.webContents.setAudioMuted(true); }
+  else win.maximize();
   win.loadURL('app://app/renderer/index.html');
 }
 
@@ -94,6 +96,79 @@ function watchCode() {
 }
 ipcMain.handle('relaunch', () => { app.relaunch(); app.exit(0); });
 ipcMain.handle('app-version', () => app.getVersion());
+
+// ---------- 슬라이드 메이커: 파일 열기·저장·내보내기 ----------
+const winOf = (e) => BrowserWindow.fromWebContents(e.sender);
+const DOC_FILTERS = [{ name: '슬라이드 메이커 파일', extensions: ['slides'] }, { name: '모든 파일', extensions: ['*'] }];
+
+async function writeAtomic(p, data) {
+  const tmp = p + '.tmp-' + process.pid;
+  await fsp.writeFile(tmp, data);
+  await fsp.rename(tmp, p);
+}
+
+ipcMain.handle('file-open', async (e) => {
+  const r = await dialog.showOpenDialog(winOf(e), { title: '열기', filters: DOC_FILTERS, properties: ['openFile'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const p = r.filePaths[0];
+  return { path: p, text: await fsp.readFile(p, 'utf8') };
+});
+ipcMain.handle('file-read', async (_e, p) => {
+  try { return { path: p, text: await fsp.readFile(p, 'utf8') }; } catch { return null; }
+});
+// path가 없거나 saveAs면 저장 대화상자를 띄움. 저장한 경로를 돌려줌(취소하면 null).
+ipcMain.handle('file-save', async (e, { path: p, text, saveAs, defaultName }) => {
+  if (!p || saveAs) {
+    const r = await dialog.showSaveDialog(winOf(e), { title: '다른 이름으로 저장', defaultPath: defaultName || '프레젠테이션.slides', filters: DOC_FILTERS });
+    if (r.canceled || !r.filePath) return null;
+    p = r.filePath;
+  }
+  await writeAtomic(p, text);
+  return p;
+});
+// 내보내기: testPath가 있으면 대화상자 없이 그 경로에 씀(시험용)
+async function askExportPath(e, defaultName, ext, label, testPath) {
+  if (testPath) return testPath;
+  const r = await dialog.showSaveDialog(winOf(e), { title: '내보내기', defaultPath: defaultName, filters: [{ name: label, extensions: [ext] }] });
+  return r.canceled ? null : r.filePath;
+}
+ipcMain.handle('export-pptx', async (e, { bytes, defaultName, testPath }) => {
+  const p = await askExportPath(e, defaultName, 'pptx', 'PowerPoint 프레젠테이션', testPath);
+  if (!p) return null;
+  await writeAtomic(p, Buffer.from(bytes));
+  return p;
+});
+ipcMain.handle('export-pdf', async (e, { defaultName, testPath }) => {
+  const p = await askExportPath(e, defaultName, 'pdf', 'PDF 문서', testPath);
+  if (!p) return null;
+  const data = await e.sender.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { marginType: 'none' } });
+  await writeAtomic(p, data);
+  return p;
+});
+ipcMain.handle('ask-save', async (e, name) => {
+  const r = await dialog.showMessageBox(winOf(e), {
+    type: 'question', buttons: ['저장', '저장 안 함', '취소'], defaultId: 0, cancelId: 2, noLink: true,
+    title: '슬라이드 메이커', message: `'${name}'의 변경 내용을 저장할까요?`,
+  });
+  return ['save', 'discard', 'cancel'][r.response];
+});
+ipcMain.handle('show-in-folder', (_e, p) => shell.showItemInFolder(p));
+ipcMain.handle('open-path', (_e, p) => shell.openPath(p));
+
+// 자동 저장 (%APPDATA%\slidemaker\autosave.json) — 앱을 다시 켜면 하던 작업이 그대로 열림
+const autosavePath = () => path.join(app.getPath('userData'), 'autosave.json');
+ipcMain.handle('autosave-read', async () => { try { return await fsp.readFile(autosavePath(), 'utf8'); } catch { return null; } });
+ipcMain.handle('autosave-write', async (_e, text) => { await writeAtomic(autosavePath(), text); return true; });
+
+// 클립보드 (그림 붙여넣기용)
+ipcMain.handle('clipboard-read', () => {
+  const img = clipboard.readImage();
+  return { text: clipboard.readText(), image: img.isEmpty() ? null : img.toDataURL() };
+});
+ipcMain.handle('clipboard-write', (_e, text) => { clipboard.writeText(text); return true; });
+
+// 슬라이드 쇼 전체 화면 (시험 모드에선 화면에 튀어나오지 않게 무시)
+ipcMain.handle('set-fullscreen', (e, on) => { if (!HIDE) winOf(e)?.setFullScreen(!!on); return !HIDE; });
 
 app.whenReady().then(() => {
   registerProtocol();

@@ -1,6 +1,7 @@
 # 슬라이드 메이커 (SlideMaker)
 
-(무엇을 하는 앱인지 한두 줄로 적을 것)
+파워포인트처럼 쓰는 발표 자료 만들기 앱. 리본 메뉴(홈·삽입·디자인·전환·슬라이드 쇼·보기), 왼쪽 슬라이드 목록, 가운데 편집 화면, 아래 메모.
+텍스트·도형·선·그림·표, 테마 8개, 화면 전환, 슬라이드 쇼(F5), 자동 저장, `.slides` 파일 저장/열기, **.pptx·PDF로 내보내기**. (.pptx 열기는 아직 없음)
 
 ## 코드 위치와 수정 방법
 - 만든 날: 2026-12-13, 템플릿 `~/.claude/templates/electron-app`에서 시작.
@@ -21,4 +22,13 @@
 ## 구조
 - `main.js`: 창, `app://` 프로토콜(app/ = 앱 파일, data/ = userData), 코드 변경 감시.
 - `preload.js`: `window.api`.
-- `renderer/`: index.html · style.css · app.js(화면 코드) · update.js(업데이트 알림, 손대지 않아도 됨).
+- `renderer/`: index.html · style.css · update.js(업데이트 알림, 손대지 않아도 됨)
+  - `app.js`: 편집기 전체(상태·실행 취소·선택/이동/크기/회전·글자 편집·리본 명령·슬라이드 쇼·파일). 시험용 `window.SM`.
+  - `render.js`: 슬라이드 그리기(편집·미리 보기·쇼·PDF 공용), 테마·도형 모양.
+  - `export.js`: pptx 만들기(pptxgenjs) · PDF 인쇄 화면.
+  - `vendor/pptxgen.bundle.js`: pptxgenjs 브라우저용 파일(node_modules에서 복사해 git에 넣음).
+- 좌표: 16:9 = 960×540, 1단위 = 1pt(1/72인치) → pptx로 그대로 옮겨짐. 4:3 = 720×540.
+- 문서 구조: `{w,h,theme,slides:[{layout,bg,notes,hidden,transition,elements:[{type:text|shape|image|table, x,y,w,h,rot, html|shape|src|cells, ...}]}]}`.
+  개체 틀은 `ph`(안내 글), 제목은 `role:'title'`. 색이 null이면 테마 색을 따름. 자동 저장 = `%APPDATA%\slidemaker\autosave.json`.
+- main.js의 app:// 응답에 `Cache-Control: no-store` 필수(없으면 새로고침해도 예전 코드가 캐시에서 나와 자동 반영이 안 됨, 2026-12-13 확인).
+- 시험 때 내보내기는 `SM.exportPptx(경로)`, `SM.exportPdf(경로)`로 대화상자 없이 가능.

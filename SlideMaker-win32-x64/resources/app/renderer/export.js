@@ -1,0 +1,173 @@
+// 슬라이드 메이커 — 내보내기 (PowerPoint .pptx, PDF용 인쇄 화면)
+import { renderSlide, slideBg, textColor, fontOf, fillOf, strokeOf, isLine, isEmptyHtml, tableColors } from './render.js';
+
+const hex = (c) => (c || '#000000').replace('#', '').toUpperCase();
+const IN = 72; // 1단위 = 1pt = 1/72인치
+
+// HTML 글 → 문단 목록 [{runs:[{text,b,i,u,s,color,size,font}]}]
+export function htmlToParagraphs(html) {
+  const root = document.createElement('div');
+  root.innerHTML = html || '';
+  const paras = [];
+  let cur = { runs: [] };
+  const flush = (force) => { if (force || cur.runs.length) paras.push(cur); cur = { runs: [] }; };
+  const BLOCK = new Set(['DIV', 'P', 'LI', 'UL', 'OL', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE']);
+  const walk = (node, st) => {
+    for (const ch of node.childNodes) {
+      if (ch.nodeType === 3) { if (ch.nodeValue) cur.runs.push({ text: ch.nodeValue.replace(/\n/g, ' '), ...st }); continue; }
+      if (ch.nodeType !== 1) continue;
+      if (ch.tagName === 'BR') { flush(true); continue; }
+      const s = { ...st };
+      const tag = ch.tagName;
+      if (tag === 'B' || tag === 'STRONG') s.b = true;
+      if (tag === 'I' || tag === 'EM') s.i = true;
+      if (tag === 'U') s.u = true;
+      if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') s.s = true;
+      if (tag === 'FONT') { if (ch.getAttribute('color')) s.color = ch.getAttribute('color'); if (ch.getAttribute('face')) s.font = ch.getAttribute('face'); }
+      const cs = ch.style;
+      if (cs) {
+        if (cs.fontWeight === 'bold' || +cs.fontWeight >= 600) s.b = true;
+        if (cs.fontWeight === 'normal' || (+cs.fontWeight && +cs.fontWeight < 600)) s.b = false;
+        if (cs.fontStyle === 'italic') s.i = true;
+        const td = cs.textDecorationLine || cs.textDecoration || '';
+        if (td.includes('underline')) s.u = true;
+        if (td.includes('line-through')) s.s = true;
+        if (cs.color) s.color = cssColorToHex(cs.color);
+        if (cs.fontSize && cs.fontSize.endsWith('px')) s.size = parseFloat(cs.fontSize);
+        if (cs.fontFamily) s.font = cs.fontFamily.split(',')[0].replace(/["']/g, '').trim();
+      }
+      if (BLOCK.has(tag)) { flush(false); walk(ch, s); flush(false); }
+      else walk(ch, s);
+    }
+  };
+  walk(root, {});
+  flush(false);
+  return paras;
+}
+
+function cssColorToHex(c) {
+  if (c.startsWith('#')) return c;
+  const m = c.match(/\d+(\.\d+)?/g);
+  if (!m) return null;
+  return '#' + m.slice(0, 3).map((v) => (+v).toString(16).padStart(2, '0')).join('');
+}
+
+export function plainText(html) {
+  return htmlToParagraphs(html).map((p) => p.runs.map((r) => r.text).join('')).join('\n');
+}
+
+function textRuns(doc, el) {
+  const paras = htmlToParagraphs(el.html);
+  const out = [];
+  paras.forEach((p, pi) => {
+    const last = pi === paras.length - 1;
+    const para = {};
+    if (el.list === 'bullet') para.bullet = true;
+    if (el.list === 'number') para.bullet = { type: 'number' };
+    const runs = p.runs.length ? p.runs : [{ text: '' }];
+    runs.forEach((r, ri) => {
+      const o = { ...(ri === 0 ? para : {}) };
+      if (r.b) o.bold = true;
+      if (r.i) o.italic = true;
+      if (r.u) o.underline = { style: 'sng' };
+      if (r.s) o.strike = 'sngStrike';
+      if (r.color) o.color = hex(r.color);
+      if (r.size) o.fontSize = r.size;
+      if (r.font) o.fontFace = r.font;
+      if (ri === runs.length - 1 && !last) o.breakLine = true;
+      out.push({ text: r.text, options: o });
+    });
+  });
+  return out;
+}
+
+function geom(el) {
+  const o = { x: el.x / IN, y: el.y / IN, w: el.w / IN, h: el.h / IN };
+  if (el.rot) o.rotate = ((el.rot % 360) + 360) % 360;
+  return o;
+}
+
+function textOpts(doc, el) {
+  return {
+    fontFace: fontOf(doc, el), fontSize: el.size || 18, color: hex(textColor(doc, el)),
+    align: el.align || 'left', valign: el.valign || 'top',
+    lineSpacingMultiple: el.spacing || 1, fit: 'none', wrap: true,
+  };
+}
+
+export async function buildPptx(doc, title) {
+  const Pptx = window.PptxGenJS;
+  const pptx = new Pptx();
+  pptx.defineLayout({ name: 'SM', width: doc.w / IN, height: doc.h / IN });
+  pptx.layout = 'SM';
+  pptx.title = title || '프레젠테이션';
+  pptx.author = '슬라이드 메이커';
+  for (const s of doc.slides) {
+    const sl = pptx.addSlide();
+    sl.background = { color: hex(slideBg(doc, s)) };
+    if (s.hidden) sl.hidden = true;
+    if (s.notes) sl.addNotes(s.notes);
+    for (const el of s.elements) {
+      if (el.ph && isEmptyHtml(el.html)) continue;
+      const g = geom(el);
+      if (el.field === 'slidenum') {
+        sl.slideNumber = { ...g, fontFace: fontOf(doc, el), fontSize: el.size || 14, color: hex(textColor(doc, el)), align: el.align || 'right' };
+        continue;
+      }
+      if (el.type === 'text') {
+        const f = fillOf(doc, el), ln = strokeOf(doc, el);
+        sl.addText(textRuns(doc, el), {
+          ...g, ...textOpts(doc, el),
+          ...(f ? { fill: { color: hex(f) } } : {}),
+          ...(ln ? { line: { color: hex(ln), width: el.strokeW ?? 1 } } : {}),
+        });
+      } else if (el.type === 'shape' && isLine(el)) {
+        const ln = strokeOf(doc, el);
+        sl.addShape('line', {
+          ...g, h: 0,
+          line: { color: hex(ln || '#000000'), width: el.strokeW ?? 2.25, ...(el.shape === 'arrow' ? { endArrowType: 'triangle' } : {}), ...(el.dash ? { dashType: 'dash' } : {}) },
+        });
+      } else if (el.type === 'shape') {
+        const f = fillOf(doc, el), ln = strokeOf(doc, el);
+        const opts = {
+          ...g, shape: el.shape, ...textOpts(doc, el),
+          fill: f ? { color: hex(f) } : { type: 'none' },
+          line: ln ? { color: hex(ln), width: el.strokeW ?? 1, ...(el.dash ? { dashType: 'dash' } : {}) } : { type: 'none' },
+        };
+        if (isEmptyHtml(el.html)) sl.addShape(el.shape, opts);
+        else sl.addText(textRuns(doc, el), opts);
+      } else if (el.type === 'image') {
+        sl.addImage({ data: el.src.replace(/^data:/, ''), ...g, ...(el.opacity != null && el.opacity < 1 ? { transparency: Math.round((1 - el.opacity) * 100) } : {}) });
+      } else if (el.type === 'table') {
+        const c = tableColors(doc, el);
+        const rows = el.cells.map((row, r) => row.map((cell, ci) => {
+          const head = r === 0 && el.header !== false;
+          return { text: cell, options: { fill: { color: hex(head ? c.head : r % 2 ? c.row1 : c.row2) }, color: hex(head ? c.headText : c.text), bold: head } };
+        }));
+        const total = (el.colW || []).reduce((a, b) => a + b, 0) || el.cells[0].length;
+        const colW = (el.colW || el.cells[0].map(() => 1)).map((w) => (w / total) * g.w);
+        sl.addTable(rows, {
+          x: g.x, y: g.y, w: g.w, colW, rowH: g.h / el.cells.length,
+          fontFace: fontOf(doc, el), fontSize: el.size || 14, valign: 'middle',
+          border: { type: 'solid', pt: 1, color: hex(c.border) },
+        });
+      }
+    }
+  }
+  return pptx.write({ outputType: 'uint8array' });
+}
+
+// PDF: 슬라이드마다 한 쪽씩 인쇄 화면을 만듦 (숨긴 슬라이드는 뺌)
+export function fillPrintArea(doc, area) {
+  area.innerHTML = '';
+  let st = document.getElementById('printPageStyle');
+  if (!st) { st = document.createElement('style'); st.id = 'printPageStyle'; document.head.appendChild(st); }
+  st.textContent = `@page { size: ${doc.w}px ${doc.h}px; margin: 0; }`;
+  for (const s of doc.slides) {
+    if (s.hidden) continue;
+    const page = document.createElement('div');
+    page.className = 'print-page';
+    page.appendChild(renderSlide(doc, s));
+    area.appendChild(page);
+  }
+}

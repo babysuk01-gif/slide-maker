@@ -1,6 +1,21 @@
 const { contextBridge, ipcRenderer } = require('electron');
+const call = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
 contextBridge.exposeInMainWorld('api', {
-  appVersion: () => ipcRenderer.invoke('app-version'),
-  relaunch: () => ipcRenderer.invoke('relaunch'),
+  appVersion: call('app-version'),
+  relaunch: call('relaunch'),
   onCodeChanged: (cb) => ipcRenderer.on('code-changed', (_e, kind) => cb(kind)),
+  // 슬라이드 메이커
+  fileOpen: call('file-open'),
+  fileRead: call('file-read'),
+  fileSave: call('file-save'),
+  exportPptx: call('export-pptx'),
+  exportPdf: call('export-pdf'),
+  askSave: call('ask-save'),
+  showInFolder: call('show-in-folder'),
+  openPath: call('open-path'),
+  autosaveRead: call('autosave-read'),
+  autosaveWrite: call('autosave-write'),
+  clipboardRead: call('clipboard-read'),
+  clipboardWrite: call('clipboard-write'),
+  setFullScreen: call('set-fullscreen'),
 });

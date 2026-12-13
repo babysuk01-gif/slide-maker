@@ -8,18 +8,319 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <main class="page">
-    <h1>슬라이드 메이커</h1>
-    <p class="muted">새 앱이 준비됐어요. <span id="ver"></span></p>
-  </main>
+<div id="app">
+  <!-- 제목 줄 -->
+  <header class="titlebar">
+    <div class="brand"><span class="logo">S</span></div>
+    <div class="qat">
+      <button data-cmd="save" data-ic="save" title="저장 (Ctrl+S)"></button>
+      <button data-cmd="undo" data-ic="undo" title="실행 취소 (Ctrl+Z)"></button>
+      <button data-cmd="redo" data-ic="redo" title="다시 실행 (Ctrl+Y)"></button>
+      <button data-cmd="showFromStart" data-ic="play" title="처음부터 시작 (F5)"></button>
+    </div>
+    <div class="doc-title"><span id="docName">프레젠테이션1</span><span id="dirtyMark" class="dirty-mark"></span></div>
+  </header>
 
-  <!-- 코드 업데이트 자동 반영 알림 (템플릿 기본, 버튼 없음) -->
-  <div class="update-toast hidden" id="updateToast">
-    <span id="updateText">✨ 업데이트됐어요</span>
+  <!-- 리본 탭 -->
+  <nav class="tabs" id="tabs">
+    <button class="tab file-tab" data-tab="file">파일</button>
+    <button class="tab active" data-tab="home">홈</button>
+    <button class="tab" data-tab="insert">삽입</button>
+    <button class="tab" data-tab="design">디자인</button>
+    <button class="tab" data-tab="transition">전환</button>
+    <button class="tab" data-tab="show">슬라이드 쇼</button>
+    <button class="tab" data-tab="view">보기</button>
+  </nav>
+
+  <!-- 리본 -->
+  <section class="ribbon" id="ribbon">
+    <!-- 홈 -->
+    <div class="panel" data-panel="home">
+      <div class="group">
+        <div class="gbody">
+          <button class="big" data-cmd="paste" data-ic="paste" data-label="붙여넣기" title="붙여넣기 (Ctrl+V)"></button>
+          <div class="col">
+            <button data-cmd="cut" data-ic="cut" data-label="잘라내기" title="잘라내기 (Ctrl+X)"></button>
+            <button data-cmd="copy" data-ic="copy" data-label="복사" title="복사 (Ctrl+C)"></button>
+            <button data-cmd="duplicate" data-ic="dup" data-label="복제" title="복제 (Ctrl+D)"></button>
+          </div>
+        </div>
+        <div class="gname">클립보드</div>
+      </div>
+      <div class="group">
+        <div class="gbody">
+          <button class="big" data-cmd="newSlideMenu" data-ic="newslide" data-label="새 슬라이드 ▾" title="새 슬라이드 (Ctrl+M)"></button>
+          <div class="col">
+            <button data-cmd="layoutMenu" data-ic="layout" data-label="레이아웃 ▾"></button>
+            <button data-cmd="dupSlide" data-ic="dup" data-label="슬라이드 복제"></button>
+            <button data-cmd="deleteSlide" data-ic="trash" data-label="슬라이드 삭제"></button>
+          </div>
+        </div>
+        <div class="gname">슬라이드</div>
+      </div>
+      <div class="group">
+        <div class="gbody rows">
+          <div class="row">
+            <select id="fontSel" class="font-sel" title="글꼴"></select>
+            <input id="sizeSel" class="size-sel" list="sizeList" title="글꼴 크기" />
+            <datalist id="sizeList"></datalist>
+            <button data-cmd="growFont" class="sm" title="글꼴 크기 크게"><b>가</b><sup>▲</sup></button>
+            <button data-cmd="shrinkFont" class="sm" title="글꼴 크기 작게"><small>가</small><sup>▼</sup></button>
+          </div>
+          <div class="row">
+            <button data-cmd="bold" class="sm tog" title="굵게 (Ctrl+B)"><b>가</b></button>
+            <button data-cmd="italic" class="sm tog" title="기울임꼴 (Ctrl+I)"><i style="font-family:Georgia">가</i></button>
+            <button data-cmd="underline" class="sm tog" title="밑줄 (Ctrl+U)"><u>가</u></button>
+            <button data-cmd="strikeThrough" class="sm tog" title="취소선"><s>가</s></button>
+            <span class="sep"></span>
+            <button data-cmd="fontColor" class="sm color-btn" id="fontColorBtn" title="글꼴 색"><span>가</span><i class="bar"></i></button>
+            <button data-cmd="clearFormat" class="sm" data-ic="eraser" title="모든 서식 지우기"></button>
+          </div>
+        </div>
+        <div class="gname">글꼴</div>
+      </div>
+      <div class="group">
+        <div class="gbody rows">
+          <div class="row">
+            <button data-cmd="list" data-arg="bullet" class="sm tog" data-ic="bullets" title="글머리 기호"></button>
+            <button data-cmd="list" data-arg="number" class="sm tog" data-ic="numbers" title="번호 매기기"></button>
+            <span class="sep"></span>
+            <button data-cmd="spacingMenu" class="sm" data-ic="spacing" title="줄 간격"></button>
+            <span class="sep"></span>
+            <button data-cmd="valign" data-arg="top" class="sm tog" data-ic="vtop" title="위쪽 맞춤"></button>
+            <button data-cmd="valign" data-arg="middle" class="sm tog" data-ic="vmid" title="중간 맞춤"></button>
+            <button data-cmd="valign" data-arg="bottom" class="sm tog" data-ic="vbot" title="아래쪽 맞춤"></button>
+          </div>
+          <div class="row">
+            <button data-cmd="align" data-arg="left" class="sm tog" data-ic="aleft" title="왼쪽 맞춤 (Ctrl+L)"></button>
+            <button data-cmd="align" data-arg="center" class="sm tog" data-ic="acenter" title="가운데 맞춤 (Ctrl+E)"></button>
+            <button data-cmd="align" data-arg="right" class="sm tog" data-ic="aright" title="오른쪽 맞춤 (Ctrl+R)"></button>
+            <button data-cmd="align" data-arg="justify" class="sm tog" data-ic="ajust" title="양쪽 맞춤 (Ctrl+J)"></button>
+          </div>
+        </div>
+        <div class="gname">단락</div>
+      </div>
+      <div class="group">
+        <div class="gbody">
+          <div class="shape-mini" id="homeShapes"></div>
+          <button class="big" data-cmd="arrangeMenu" data-ic="arrange" data-label="정렬 ▾"></button>
+          <div class="col">
+            <button data-cmd="fillMenu" class="color-btn" id="fillBtn" data-ic="bucket" data-label="도형 채우기"></button>
+            <button data-cmd="strokeMenu" class="color-btn" id="strokeBtn" data-ic="pen" data-label="도형 윤곽선"></button>
+            <button data-cmd="strokeWMenu" data-ic="weight" data-label="두께·대시 ▾"></button>
+          </div>
+        </div>
+        <div class="gname">그리기</div>
+      </div>
+    </div>
+
+    <!-- 삽입 -->
+    <div class="panel hidden" data-panel="insert">
+      <div class="group">
+        <div class="gbody"><button class="big" data-cmd="newSlideMenu" data-ic="newslide" data-label="새 슬라이드 ▾"></button></div>
+        <div class="gname">슬라이드</div>
+      </div>
+      <div class="group">
+        <div class="gbody"><button class="big" data-cmd="tableMenu" data-ic="table" data-label="표 ▾"></button></div>
+        <div class="gname">표</div>
+      </div>
+      <div class="group">
+        <div class="gbody"><button class="big" data-cmd="insertImage" data-ic="image" data-label="그림"></button></div>
+        <div class="gname">이미지</div>
+      </div>
+      <div class="group">
+        <div class="gbody"><div class="shape-gallery" id="insertShapes"></div></div>
+        <div class="gname">도형</div>
+      </div>
+      <div class="group">
+        <div class="gbody">
+          <button class="big" data-cmd="insertText" data-ic="textbox" data-label="텍스트 상자"></button>
+          <button class="big" data-cmd="insertSlideNumber" data-ic="hash" data-label="슬라이드 번호"></button>
+          <button class="big" data-cmd="insertDate" data-ic="calendar" data-label="날짜"></button>
+        </div>
+        <div class="gname">텍스트</div>
+      </div>
+    </div>
+
+    <!-- 디자인 -->
+    <div class="panel hidden" data-panel="design">
+      <div class="group">
+        <div class="gbody"><div class="theme-gallery" id="themeGallery"></div></div>
+        <div class="gname">테마</div>
+      </div>
+      <div class="group">
+        <div class="gbody">
+          <button class="big" data-cmd="sizeMenu" data-ic="ratio" data-label="슬라이드 크기 ▾"></button>
+          <button class="big" data-cmd="bgMenu" data-ic="bg" data-label="배경 서식 ▾"></button>
+        </div>
+        <div class="gname">사용자 지정</div>
+      </div>
+    </div>
+
+    <!-- 전환 -->
+    <div class="panel hidden" data-panel="transition">
+      <div class="group">
+        <div class="gbody"><div class="trans-gallery" id="transGallery"></div></div>
+        <div class="gname">화면 전환</div>
+      </div>
+      <div class="group">
+        <div class="gbody rows">
+          <div class="row"><label>기간(초)</label><input id="transDur" type="number" min="0.1" max="10" step="0.1" class="num" /></div>
+          <div class="row"><button data-cmd="previewTrans" data-ic="play" data-label="미리 보기"></button></div>
+          <div class="row"><button data-cmd="transAll" data-ic="all" data-label="모두 적용"></button></div>
+        </div>
+        <div class="gname">타이밍</div>
+      </div>
+    </div>
+
+    <!-- 슬라이드 쇼 -->
+    <div class="panel hidden" data-panel="show">
+      <div class="group">
+        <div class="gbody">
+          <button class="big" data-cmd="showFromStart" data-ic="play" data-label="처음부터"></button>
+          <button class="big" data-cmd="showFromCurrent" data-ic="playcur" data-label="현재 슬라이드부터"></button>
+        </div>
+        <div class="gname">슬라이드 쇼 시작</div>
+      </div>
+      <div class="group">
+        <div class="gbody"><button class="big" data-cmd="toggleHidden" data-ic="hide" data-label="슬라이드 숨기기"></button></div>
+        <div class="gname">설정</div>
+      </div>
+    </div>
+
+    <!-- 보기 -->
+    <div class="panel hidden" data-panel="view">
+      <div class="group">
+        <div class="gbody">
+          <button class="big" data-cmd="viewNormal" data-ic="normal" data-label="기본"></button>
+          <button class="big" data-cmd="viewSorter" data-ic="sorter" data-label="여러 슬라이드"></button>
+        </div>
+        <div class="gname">프레젠테이션 보기</div>
+      </div>
+      <div class="group">
+        <div class="gbody rows">
+          <label class="chk"><input type="checkbox" id="chkGrid" /> 눈금선</label>
+          <label class="chk"><input type="checkbox" id="chkGuides" checked /> 스마트 가이드</label>
+          <label class="chk"><input type="checkbox" id="chkNotes" checked /> 슬라이드 노트</label>
+        </div>
+        <div class="gname">표시</div>
+      </div>
+      <div class="group">
+        <div class="gbody">
+          <button class="big" data-cmd="zoomFit" data-ic="fit" data-label="창에 맞춤"></button>
+        </div>
+        <div class="gname">확대/축소</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 작업 영역 -->
+  <div class="workspace" id="workspace">
+    <aside class="thumbs" id="thumbs" tabindex="0"></aside>
+    <div class="center">
+      <main class="stage-wrap" id="stageWrap">
+        <div class="stage" id="stage">
+          <div class="slide" id="slide">
+            <div class="el-layer" id="elLayer"></div>
+            <div class="grid-layer hidden" id="gridLayer"></div>
+            <div class="ov-layer" id="ovLayer"></div>
+          </div>
+        </div>
+      </main>
+      <div class="notes" id="notesBox">
+        <textarea id="notes" placeholder="슬라이드 노트를 입력하려면 클릭하세요"></textarea>
+      </div>
+    </div>
   </div>
 
-  <!-- import map은 CSP에 막히니 쓰지 말 것. node_modules는 '../node_modules/...' 상대 경로로 import -->
-  <script type="module" src="update.js"></script>
-  <script type="module" src="app.js"></script>
+  <!-- 상태 표시줄 -->
+  <footer class="status">
+    <span id="stSlide">슬라이드 1/1</span>
+    <span class="st-sep"></span>
+    <span class="muted">한국어</span>
+    <span class="grow"></span>
+    <button class="st-btn" data-cmd="toggleNotes" data-ic="notes" data-label="메모"></button>
+    <button class="st-btn" data-cmd="viewNormal" data-ic="normal" title="기본"></button>
+    <button class="st-btn" data-cmd="viewSorter" data-ic="sorter" title="여러 슬라이드"></button>
+    <button class="st-btn" data-cmd="showFromCurrent" data-ic="playcur" title="슬라이드 쇼 (Shift+F5)"></button>
+    <span class="st-sep"></span>
+    <button class="st-btn" data-cmd="zoomOut" title="축소">−</button>
+    <input type="range" id="zoomRange" min="10" max="400" value="100" />
+    <button class="st-btn" data-cmd="zoomIn" title="확대">+</button>
+    <span id="zoomPct" class="zoom-pct">100%</span>
+    <button class="st-btn" data-cmd="zoomFit" data-ic="fit" title="현재 창 크기에 맞춤"></button>
+  </footer>
+</div>
+
+<!-- 파일 메뉴 (백스테이지) -->
+<div class="backstage hidden" id="backstage">
+  <nav class="bs-nav">
+    <button class="bs-back" data-cmd="closeBackstage">← 돌아가기</button>
+    <button class="bs-item active" data-bs="new">새로 만들기</button>
+    <button class="bs-item" data-bs="open">열기</button>
+    <button class="bs-item" data-cmd="save">저장</button>
+    <button class="bs-item" data-cmd="saveAs">다른 이름으로 저장</button>
+    <button class="bs-item" data-bs="export">내보내기</button>
+    <div class="bs-grow"></div>
+    <button class="bs-item" data-bs="about">정보·단축키</button>
+  </nav>
+  <div class="bs-body">
+    <section data-bspage="new">
+      <h1>새로 만들기</h1>
+      <div class="bs-themes" id="bsThemes"></div>
+    </section>
+    <section data-bspage="open" class="hidden">
+      <h1>열기</h1>
+      <button class="bs-action" data-cmd="open">📂 찾아보기…</button>
+      <h3>최근 파일</h3>
+      <div id="recentList" class="recent"></div>
+    </section>
+    <section data-bspage="export" class="hidden">
+      <h1>내보내기</h1>
+      <button class="bs-action" data-cmd="exportPptx"><b>PowerPoint 파일(.pptx)로 내보내기</b><br /><small>파워포인트·구글 슬라이드·키노트에서 열 수 있어요.</small></button>
+      <button class="bs-action" data-cmd="exportPdf"><b>PDF로 내보내기</b><br /><small>슬라이드 한 장이 한 쪽이 돼요. 인쇄·공유용.</small></button>
+    </section>
+    <section data-bspage="about" class="hidden">
+      <h1>정보</h1>
+      <p>슬라이드 메이커 <span id="ver"></span></p>
+      <p class="muted">작업은 자동으로 저장돼서 앱을 다시 켜면 이어서 할 수 있어요.<br />파일로 남기려면 저장(Ctrl+S)하세요. 파일 형식: <code>.slides</code></p>
+      <h3>단축키</h3>
+      <table class="keys">
+        <tr><td>F5 / Shift+F5</td><td>처음부터 / 현재 슬라이드부터 쇼</td></tr>
+        <tr><td>Ctrl+M</td><td>새 슬라이드</td></tr>
+        <tr><td>Ctrl+D</td><td>복제</td></tr>
+        <tr><td>Ctrl+A</td><td>모두 선택</td></tr>
+        <tr><td>Shift+클릭</td><td>여러 개 선택</td></tr>
+        <tr><td>방향키 (+Ctrl)</td><td>개체 이동 (조금씩)</td></tr>
+        <tr><td>Shift+드래그</td><td>비율 유지 / 수평·수직 이동 / 15° 회전</td></tr>
+        <tr><td>Alt+드래그</td><td>스마트 가이드 끄고 이동</td></tr>
+        <tr><td>F2 / Enter</td><td>글자 편집 시작</td></tr>
+        <tr><td>Esc</td><td>편집·선택 끝내기</td></tr>
+        <tr><td>Ctrl+휠</td><td>확대/축소</td></tr>
+        <tr><td>쇼 중: → ← / B / W / Esc</td><td>다음·이전 / 검은 화면 / 흰 화면 / 끝내기</td></tr>
+      </table>
+    </section>
+  </div>
+</div>
+
+<!-- 슬라이드 쇼 -->
+<div class="show hidden" id="show"><div class="show-stage" id="showStage"></div><div class="show-hint" id="showHint"></div></div>
+
+<!-- PDF 인쇄용 -->
+<div id="printArea"></div>
+
+<!-- 팝업 메뉴 -->
+<div class="popup hidden" id="popup"></div>
+<div class="toast hidden" id="toast"></div>
+<input type="file" id="imgInput" accept="image/*" multiple hidden />
+
+<!-- 코드 업데이트 자동 반영 알림 (템플릿 기본, 버튼 없음) -->
+<div class="update-toast hidden" id="updateToast">
+  <span id="updateText">✨ 업데이트됐어요</span>
+</div>
+
+<script src="vendor/pptxgen.bundle.js"></script>
+<script type="module" src="update.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>
