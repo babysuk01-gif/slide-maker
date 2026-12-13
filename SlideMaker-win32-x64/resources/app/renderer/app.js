@@ -94,6 +94,7 @@ function newDocObj(themeId = 'basic', w = 960, h = 540) {
 
 // ---------- 상태 ----------
 let doc = newDocObj();
+let changeNo = 0, savingNow = false;
 let cur = 0, sel = [], editing = null, editStart = null, filePath = null, dirty = false;
 let undoStack = [], redoStack = [];
 let zoomMode = 'fit', zoom = 1;
@@ -119,7 +120,7 @@ function restore(str) {
 function undo() { if (editing) finishEdit(true); if (!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); }
 function redo() { if (!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); }
 function change(fn) { if (editing) syncEdit(); pushUndo(); fn(); markDirty(); renderAll(); }
-function markDirty() { dirty = true; updateTitle(); scheduleAutosave(); }
+function markDirty() { dirty = true; changeNo++; updateTitle(); scheduleAutosave(); }
 
 // ---------- 그리기 ----------
 function renderAll() { renderStage(); renderThumbs(); updateRibbon(); updateStatus(); }
@@ -234,7 +235,7 @@ function updateStatus() { $('stSlide').textContent = `슬라이드 ${cur + 1}/${
 const docName = () => (filePath ? filePath.split(/[\\/]/).pop().replace(/\.slides$/i, '') : '프레젠테이션1');
 function updateTitle() {
   $('docName').textContent = docName();
-  $('dirtyMark').textContent = dirty ? '· 저장 안 됨' : filePath ? '· 저장됨' : '';
+  $('dirtyMark').textContent = !filePath ? '· 자동 보관됨 (파일로 남기려면 Ctrl+S)' : dirty || savingNow ? '· 저장 중…' : '· 저장됨';
   document.title = `${docName()} - 슬라이드 메이커`;
 }
 
@@ -979,7 +980,7 @@ function elementMenu(x, y, td) {
 }
 function slideMenu(x, y) {
   openPopup(null, (p) => {
-    p.appendChild(mi('새 슬라이드', () => addSlide(), { key: 'Ctrl+M' }));
+    p.appendChild(mi('새 슬라이드', () => addSlide(), { key: 'Ctrl+N' }));
     p.appendChild(mi('슬라이드 복제', dupSlide));
     p.appendChild(mi('슬라이드 삭제', deleteSlide));
     p.appendChild(hr());
@@ -995,7 +996,7 @@ function stageMenu(x, y) {
   openPopup(null, (p) => {
     p.appendChild(mi('붙여넣기', paste, { key: 'Ctrl+V' }));
     p.appendChild(hr());
-    p.appendChild(mi('새 슬라이드', () => addSlide(), { key: 'Ctrl+M' }));
+    p.appendChild(mi('새 슬라이드', () => addSlide(), { key: 'Ctrl+N' }));
     p.appendChild(mi('레이아웃 ▸', () => setTimeout(() => layoutMenu(null, applyLayout, { x, y }))));
     p.appendChild(mi('눈금선 ' + (showGrid ? '끄기' : '켜기'), () => { showGrid = !showGrid; $('chkGrid').checked = showGrid; renderStage(); }));
   }, { x, y });
@@ -1120,14 +1121,47 @@ function previewTransition() {
 }
 
 // ---------- 파일 ----------
-let autoTimer = null;
-function scheduleAutosave() { clearTimeout(autoTimer); autoTimer = setTimeout(autosaveNow, 800); }
-async function autosaveNow() {
+// 자동 저장 (스크리브너처럼): 손을 멈추면 0.6초 뒤, 계속 치고 있어도 최소 2초마다 저장.
+// 파일로 저장한 문서는 그 파일에도 바로 저장, 아직 파일이 없는 문서는 %APPDATA%\slidemaker\autosave.json에 보관.
+// 창을 닫을 때도 마지막 내용을 저장한 뒤 닫힘 (main.js 'close').
+let autoTimer = null, lastSave = 0, saveChain = Promise.resolve();
+function scheduleAutosave() {
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(autosaveNow, Date.now() - lastSave > 2000 ? 0 : 600);
+}
+function autosaveNow() {
   clearTimeout(autoTimer);
   if (editing) syncEdit();
-  try { await window.api.autosaveWrite(JSON.stringify({ doc, filePath, cur, dirty })); } catch (e) { console.error(e); }
+  lastSave = Date.now();
+  const no = changeNo, path = filePath, wasDirty = dirty;
+  const box = JSON.stringify({ doc, filePath, cur, dirty });
+  const fileText = path && wasDirty ? JSON.stringify({ app: 'SlideMaker', v: 1, doc }) : null;
+  savingNow = true;
+  saveChain = saveChain.then(async () => {
+    await window.api.autosaveWrite(box);
+    if (fileText) {
+      await window.api.fileSave({ path, text: fileText });
+      if (changeNo === no && filePath === path) dirty = false;
+    }
+  }).catch((e) => { console.error(e); toast('자동 저장에 실패했어요: ' + e.message); })
+    .finally(() => { savingNow = false; updateTitle(); });
+  return saveChain;
 }
 window.beforeAppUpdate = autosaveNow;
+// 어떤 식으로든 창이 닫히거나 새로고침되기 직전: 마지막 내용을 그 자리에서 저장
+addEventListener('beforeunload', () => {
+  try {
+    if (editing) syncEdit();
+    window.api.saveSync({
+      box: JSON.stringify({ doc, filePath, cur, dirty: dirty && !filePath }),
+      path: dirty ? filePath : null,
+      fileText: dirty && filePath ? JSON.stringify({ app: 'SlideMaker', v: 1, doc }) : null,
+    });
+  } catch (e) { console.error(e); }
+});
+window.api.onFlushBeforeClose(async () => {
+  try { await autosaveNow(); } finally { window.api.closeReady(); }
+});
 
 function recent() { try { return JSON.parse(localStorage.getItem('recent') || '[]'); } catch { return []; } }
 function addRecent(p) { localStorage.setItem('recent', JSON.stringify([p, ...recent().filter((x) => x !== p)].slice(0, 12))); }
@@ -1613,7 +1647,7 @@ function onKey(e) {
   if (k === 'Escape' && ribbonPeek) { setRibbonPeek(false); return; }
   if (ctrl && lk === 's') { e.preventDefault(); return save(e.shiftKey); }
   if (ctrl && lk === 'o') { e.preventDefault(); return openDoc(); }
-  if (ctrl && lk === 'n' && !e.shiftKey) { e.preventDefault(); return newDocument(doc.theme); }
+  if (ctrl && lk === 'n') { e.preventDefault(); return e.shiftKey ? newDocument(doc.theme) : addSlide(); }
   if (ctrl && lk === 'p') { e.preventDefault(); return exportPdf(); }
   if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   if (editing) {
@@ -1632,7 +1666,7 @@ function onKey(e) {
   }
   if (ctrl) {
     const map = {
-      z: undo, y: redo, c: () => copySel(false), x: () => copySel(true), v: paste, d: duplicateSel, m: () => addSlide(),
+      z: undo, y: redo, c: () => copySel(false), x: () => copySel(true), v: paste, d: duplicateSel,
       a: () => { if (focusArea === 'stage') { sel = S().elements.map((x) => x.id); drawSelection(); updateRibbon(); } },
       b: () => inlineCmd('bold'), i: () => inlineCmd('italic'), u: () => inlineCmd('underline'),
       l: () => setProp('align', 'left'), e: () => setProp('align', 'center'), r: () => setProp('align', 'right'), j: () => setProp('align', 'justify'),
@@ -1681,6 +1715,7 @@ function onKey(e) {
     }
   } catch (e) { console.error('자동 저장을 읽지 못함', e); }
   renderAll(); updateTitle();
+  if (dirty && filePath) autosaveNow();   // 지난번에 파일까지 못 쓰고 꺼졌으면 지금 씀
   $('ver').textContent = 'v' + (await window.api.appVersion());
 })();
 

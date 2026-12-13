@@ -57,7 +57,17 @@ function createWindow() {
   if (HIDE) { win.showInactive(); win.webContents.setAudioMuted(true); }
   else win.maximize();
   win.loadURL('app://app/renderer/index.html');
+  // 창을 닫을 때: 먼저 화면에 "지금 내용 저장해" 하고, 저장이 끝나면 닫음 (입력하던 글이 사라지지 않게)
+  let allowClose = false;
+  win.on('close', (e) => {
+    if (allowClose || win.webContents.isCrashed()) return;
+    e.preventDefault();
+    win.webContents.send('flush-before-close');
+    setTimeout(() => { allowClose = true; if (!win.isDestroyed()) win.close(); }, 4000);   // 화면이 멈췄어도 4초 뒤엔 닫힘
+  });
+  win.allowClose = () => { allowClose = true; win.close(); };
 }
+ipcMain.handle('close-ready', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w && w.allowClose) w.allowClose(); });
 
 // ---------- 코드 변경 알림 ----------
 // 앱 폴더의 코드가 바뀌면 창에 알려 줌 → 창(update.js)이 바로 저장하고 스스로 반영 (2026-12-13부터 버튼 없음).
@@ -158,6 +168,15 @@ ipcMain.handle('open-path', (_e, p) => shell.openPath(p));
 // 자동 저장 (%APPDATA%\slidemaker\autosave.json) — 앱을 다시 켜면 하던 작업이 그대로 열림
 const autosavePath = () => path.join(app.getPath('userData'), 'autosave.json');
 ipcMain.handle('autosave-read', async () => { try { return await fsp.readFile(autosavePath(), 'utf8'); } catch { return null; } });
+// 창이 사라지기 직전에 화면이 부르는 "바로 저장" (기다리지 않고 그 자리에서 씀)
+ipcMain.on('save-sync', (e, { box, path: p, fileText }) => {
+  try {
+    const w = (f, d) => { fs.writeFileSync(f + '.tmp', d); fs.renameSync(f + '.tmp', f); };
+    w(autosavePath(), box);
+    if (p && fileText) w(p, fileText);
+    e.returnValue = true;
+  } catch (err) { console.error(err); e.returnValue = false; }
+});
 ipcMain.handle('autosave-write', async (_e, text) => { await writeAtomic(autosavePath(), text); return true; });
 
 // 클립보드 (그림 붙여넣기용)
