@@ -113,7 +113,8 @@
 <div class="backstage hidden" id="backstage">
   <nav class="bs-nav">
     <button class="bs-back" data-cmd="closeBackstage">← 돌아가기</button>
-    <button class="bs-item active" data-bs="new">새로 만들기</button>
+    <button class="bs-item active" data-bs="home">홈</button>
+    <button class="bs-item" data-bs="new">새로 만들기</button>
     <button class="bs-item" data-bs="open">열기</button>
     <button class="bs-item" data-cmd="save">저장</button>
     <button class="bs-item" data-cmd="saveAs">다른 이름으로 저장</button>
@@ -122,7 +123,15 @@
     <button class="bs-item" data-bs="about">정보·단축키</button>
   </nav>
   <div class="bs-body">
-    <section data-bspage="new">
+    <section data-bspage="home">
+      <h1>어떤 프레젠테이션을 할까요?</h1>
+      <div id="homeContinue"></div>
+      <h3>새 프레젠테이션</h3>
+      <div class="bs-themes small" id="homeThemes"></div>
+      <div class="home-head"><h3>최근 파일</h3><button class="bs-link" data-cmd="open">📂 다른 파일 열기…</button></div>
+      <div id="homeRecent" class="recent"></div>
+    </section>
+    <section data-bspage="new" class="hidden">
       <h1>새로 만들기</h1>
       <div class="bs-themes" id="bsThemes"></div>
     </section>

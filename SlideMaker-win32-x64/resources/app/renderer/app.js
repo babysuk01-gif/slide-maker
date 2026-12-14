@@ -1350,7 +1350,7 @@ function autosaveNow() {
     .finally(() => { savingNow = false; updateTitle(); });
   return saveChain;
 }
-window.beforeAppUpdate = autosaveNow;
+window.beforeAppUpdate = () => { localStorage.setItem('updateRestart', String(Date.now())); return autosaveNow(); };
 // 어떤 식으로든 창이 닫히거나 새로고침되기 직전: 마지막 내용을 그 자리에서 저장
 addEventListener('beforeunload', () => {
   try {
@@ -1462,7 +1462,7 @@ function toast(msg, btn, fn) {
 function hideToast() { $('toast').classList.add('hidden'); }
 
 // ---------- 백스테이지 (파일 메뉴) ----------
-function openBackstage(page = 'new') {
+function openBackstage(page = 'home') {
   if (editing) finishEdit();
   $('backstage').classList.remove('hidden');
   bsPage(page);
@@ -1472,6 +1472,43 @@ function bsPage(page) {
   document.querySelectorAll('.bs-item[data-bs]').forEach((b) => b.classList.toggle('active', b.dataset.bs === page));
   document.querySelectorAll('[data-bspage]').forEach((s) => s.classList.toggle('hidden', s.dataset.bspage !== page));
   if (page === 'open') renderRecent();
+  if (page === 'home') renderHome();
+}
+// 시작 화면: 이어서 하기 · 새로 만들기 · 최근 파일
+function renderHome() {
+  const c = $('homeContinue');
+  c.innerHTML = '';
+  if (doc.slides.length && !tplMode) {
+    const b = document.createElement('button');
+    b.className = 'home-continue';
+    const f = document.createElement('div'); f.className = 'hc-frame';
+    const sc = 200 / doc.w; f.style.height = doc.h * sc + 'px';
+    const r = renderSlide(doc, doc.slides[0], { index: 0 });
+    Object.assign(r.style, { transform: `scale(${sc})`, transformOrigin: '0 0', position: 'absolute', left: '0', top: '0' });
+    f.appendChild(r);
+    b.appendChild(f);
+    b.insertAdjacentHTML('beforeend', `<div class="hc-text"><small>이어서 작업하기</small><b>${esc(docName())}</b><span class="muted">슬라이드 ${doc.slides.length}장${filePath ? ' · ' + esc(filePath) : ' · 아직 파일로 저장 안 함'}</span></div>`);
+    b.onclick = closeBackstage;
+    c.appendChild(b);
+  }
+  const th = $('homeThemes');
+  if (!th.children.length) for (const t of THEMES) {
+    const b = document.createElement('button');
+    b.className = 'bs-theme';
+    b.appendChild(themeCard(t));
+    b.insertAdjacentHTML('beforeend', `<span>${t.name}</span>`);
+    b.onclick = () => newDocument(t.id);
+    th.appendChild(b);
+  }
+  const box = $('homeRecent');
+  const list = recent().filter((p) => p !== filePath);
+  box.innerHTML = list.length ? '' : '<p class="muted">아직 없어요.</p>';
+  for (const p of list) {
+    const b = document.createElement('button');
+    b.innerHTML = `<b>${esc(p.split(/[\\/]/).pop().replace(/\.slides$/i, ''))}</b><small>${esc(p)}</small>`;
+    b.onclick = () => openRecent(p);
+    box.appendChild(b);
+  }
 }
 function renderRecent() {
   const box = $('recentList');
@@ -2097,6 +2134,9 @@ function onKey(e) {
   } catch (e) { console.error('자동 저장을 읽지 못함', e); }
   renderAll(); updateTitle();
   if (dirty && filePath) autosaveNow();   // 지난번에 파일까지 못 쓰고 꺼졌으면 지금 씀
+  const upd = +localStorage.getItem('updateRestart') || 0;
+  localStorage.removeItem('updateRestart');
+  if (Date.now() - upd > 60000) openBackstage('home');   // 앱을 켤 때는 먼저 프레젠테이션 고르는 화면
   $('ver').textContent = 'v' + (await window.api.appVersion());
 })();
 

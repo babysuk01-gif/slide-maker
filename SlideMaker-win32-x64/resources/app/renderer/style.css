@@ -274,3 +274,15 @@ body.focus-mode #toolbar.hidden { display: flex !important; }
 body.focus-mode .focus-info { display: block; position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); color: rgba(255,255,255,.4); font-size: 12px; pointer-events: none; z-index: 5; }
 body.focus-mode .focus-exit { display: inline-flex; position: fixed; right: 14px; bottom: 10px; z-index: 5; color: rgba(255,255,255,.45); font-size: 12px; }
 body.focus-mode .focus-exit:hover { color: #fff; background: rgba(255,255,255,.1); }
+
+/* 시작 화면 (홈) */
+.home-continue { display: flex; align-items: center; gap: 18px; padding: 12px; border: 1px solid var(--line-2); border-radius: 10px; margin-bottom: 26px; background: #fff; text-align: left; min-width: 460px; }
+.home-continue:hover { border-color: var(--accent); background: var(--sel); }
+.hc-frame { width: 200px; position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; background: #fff; pointer-events: none; flex: none; }
+.hc-text { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.hc-text small { color: var(--accent); font-weight: 600; font-size: 12px; }
+.hc-text b { font-size: 18px; }
+.bs-themes.small { gap: 14px; margin-bottom: 26px; }
+.bs-themes.small .theme-card { width: 150px; height: 84px; }
+.home-head { display: flex; align-items: center; gap: 14px; }
+.bs-link { color: var(--accent); }
