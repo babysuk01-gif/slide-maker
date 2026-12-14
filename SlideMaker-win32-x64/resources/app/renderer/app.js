@@ -156,7 +156,7 @@ function change(fn) { if (editing) syncEdit(); pushUndo(); fn(); markDirty(); re
 function markDirty() { dirty = true; changeNo++; updateTitle(); scheduleAutosave(); }
 
 // ---------- 그리기 ----------
-function renderAll() { renderStage(); renderThumbs(); updateRibbon(); updateStatus(); }
+function renderAll() { renderStage(); renderThumbs(); renderAltBar(); updateRibbon(); updateStatus(); }
 
 function renderStage() {
   const s = S();
@@ -254,6 +254,11 @@ function makeThumb(s, i) {
   const r = renderSlide(doc, s, { index: i, showPlaceholders: !!tplMode });
   r.style.transform = `scale(${sc})`;
   f.appendChild(r);
+  if (!tplMode && s.alts?.length > 1) {   // 안이 여러 개면 지금 보는 안 이름을 모서리에
+    const b = document.createElement('span'); b.className = 'alt-badge';
+    b.textContent = `${s.alts[altCurOf(s)].name} · ${s.alts.length}개`; b.title = `안 ${s.alts.length}개 중 지금 보는 안`;
+    f.appendChild(b);
+  }
   t.appendChild(f);
   return t;
 }
@@ -875,6 +880,121 @@ function deleteSlide() {
   if (editing) finishEdit(true);
   if (doc.slides.length === 1) { toast('슬라이드가 한 장일 때는 지울 수 없어요'); return; }
   change(() => { doc.slides.splice(cur, 1); cur = Math.min(cur, doc.slides.length - 1); sel = []; });
+}
+// ---------- 슬라이드 안(1안·2안·3안) ----------
+// 한 장 안에 여러 안을 써 두고 바꿔 가며 다듬기 (스크리브너의 문서 안 문서 느낌).
+// 지금 보는 안의 내용은 슬라이드 자체(elements·bg·layout·notes)에 있고, s.alts[s.altCur]엔 이름만 둠.
+// 그래서 미리 보기·쇼·PPTX 내보내기·인쇄는 언제나 "지금 고른 안"을 씀.
+const ALT_KEYS = ['elements', 'bg', 'layout', 'notes'];
+const altList = (s) => s.alts || [{ name: '1안' }];
+const altCurOf = (s) => (s.alts ? clamp(s.altCur || 0, 0, s.alts.length - 1) : 0);
+function ensureAlts(s) { if (!s.alts) { s.alts = [{ name: '1안' }]; s.altCur = 0; } }
+function stashAlt(s) { const a = s.alts[s.altCur]; for (const k of ALT_KEYS) a[k] = clone(s[k] ?? null); }
+function loadAlt(s, i) {
+  const a = s.alts[i];
+  for (const k of ALT_KEYS) { s[k] = a[k] ?? (k === 'elements' ? [] : k === 'notes' ? '' : null); delete a[k]; }
+  s.altCur = i;
+}
+function altName(s) {
+  const used = new Set(altList(s).map((a) => a.name));
+  for (let n = altList(s).length + 1; ; n++) if (!used.has(n + '안')) return n + '안';
+}
+function switchAlt(i) {
+  if (editing) finishEdit(true);
+  const s = S();
+  if (!s.alts || i === altCurOf(s) || !s.alts[i]) return;
+  change(() => { stashAlt(s); loadAlt(s, i); sel = []; });
+}
+function newAlt(copy) {
+  if (editing) finishEdit(true);
+  const s = S();
+  change(() => {
+    ensureAlts(s);
+    const name = altName(s);
+    stashAlt(s);
+    let a;
+    if (copy) { a = { name }; for (const k of ALT_KEYS) a[k] = clone(s[k] ?? null); a.elements.forEach((e) => (e.id = uid())); }
+    else { const t = makeSlide(doc, s.layout || undefined); a = { name, elements: t.elements, bg: s.bg ?? null, layout: t.layout, notes: '' }; }
+    s.alts.push(a);
+    loadAlt(s, s.alts.length - 1); sel = [];
+  });
+  toast(`"${altList(S())[altCurOf(S())].name}"을 만들었어요` + (copy ? ' (지금 안을 복사)' : ''));
+}
+async function renameAlt(i = altCurOf(S())) {
+  const s = S(), old = altList(s)[i].name;
+  const v = await askText('안 이름', old);
+  if (v == null || !v.trim() || v.trim() === old) return;
+  change(() => { ensureAlts(s); s.alts[i].name = v.trim().slice(0, 30); });
+}
+async function deleteAlt(i = altCurOf(S())) {
+  if (editing) finishEdit(true);
+  const s = S();
+  if (!s.alts || s.alts.length < 2) { toast('안이 하나뿐이라 지울 수 없어요'); return; }
+  const name = s.alts[i].name;
+  if (!confirm(`"${name}"을 지울까요?\n(실수였다면 Ctrl+Z로 되돌릴 수 있어요)`)) return;
+  change(() => {
+    const c = s.altCur;
+    if (i === c) { const to = i > 0 ? i - 1 : 1; loadAlt(s, to); }
+    s.alts.splice(i, 1);
+    s.altCur = s.alts.findIndex((a) => !a.elements);
+    if (s.alts.length === 1) { delete s.alts; delete s.altCur; }
+    sel = [];
+  });
+}
+function moveAlt(i, d) {
+  const s = S(); if (!s.alts) return;
+  const j = i + d; if (j < 0 || j >= s.alts.length) return;
+  change(() => { const [a] = s.alts.splice(i, 1); s.alts.splice(j, 0, a); s.altCur = s.alts.findIndex((x) => !x.elements); });
+}
+function altMenu(x, y, i) {
+  const s = S(), n = altList(s).length;
+  openPopup(null, (p) => {
+    if (i !== altCurOf(s)) p.appendChild(mi('이 안 보기', () => switchAlt(i)));
+    p.appendChild(mi('이름 바꾸기…', () => renameAlt(i)));
+    p.appendChild(mi('왼쪽으로 옮기기', () => moveAlt(i, -1), { disabled: i === 0 }));
+    p.appendChild(mi('오른쪽으로 옮기기', () => moveAlt(i, 1), { disabled: i >= n - 1 }));
+    p.appendChild(hr());
+    p.appendChild(mi('새 안 (지금 안 복사)', () => newAlt(true)));
+    p.appendChild(mi('새 안 (빈 슬라이드)', () => newAlt(false)));
+    p.appendChild(hr());
+    p.appendChild(mi('이 안 지우기…', () => deleteAlt(i), { disabled: n < 2 }));
+  }, { x, y });
+}
+function altItems(p) {
+  const s = S(), L = altList(s), c = altCurOf(s);
+  L.forEach((a, i) => p.appendChild(mi(a.name, () => switchAlt(i), { check: i === c })));
+  p.appendChild(hr());
+  p.appendChild(mi('새 안 (지금 안 복사)', () => newAlt(true), { key: 'Ctrl+Alt+N' }));
+  p.appendChild(mi('새 안 (빈 슬라이드)', () => newAlt(false)));
+  p.appendChild(mi('이 안 이름 바꾸기…', () => renameAlt()));
+  p.appendChild(mi('이 안 지우기…', () => deleteAlt(), { disabled: L.length < 2 }));
+  p.appendChild(hr());
+  p.appendChild(mi('이전 안', () => switchAlt(c - 1), { key: 'Alt+←', disabled: c === 0 }));
+  p.appendChild(mi('다음 안', () => switchAlt(c + 1), { key: 'Alt+→', disabled: c >= L.length - 1 }));
+}
+function renderAltBar() {
+  const bar = $('altBar'); if (!bar) return;
+  const s = S();
+  bar.classList.toggle('hidden', !!tplMode || !s);
+  if (tplMode || !s) return;
+  const L = altList(s), c = altCurOf(s);
+  bar.replaceChildren();
+  L.forEach((a, i) => {
+    const b = document.createElement('button');
+    b.className = 'alt-tab' + (i === c ? ' on' : '');
+    b.textContent = a.name; b.title = i === c ? '지금 보는 안 (더블클릭: 이름 바꾸기 · 우클릭: 메뉴)' : '이 안으로 바꾸기 (우클릭: 메뉴)';
+    b.onclick = () => switchAlt(i);
+    b.ondblclick = () => renameAlt(i);
+    b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); altMenu(e.clientX, e.clientY, i); };
+    bar.appendChild(b);
+  });
+  const add = document.createElement('button');
+  add.className = 'alt-add';
+  add.textContent = L.length > 1 ? '＋' : '＋ 다른 안';
+  add.title = '새 안 만들기 — 지금 안을 복사해서 시작 (Ctrl+Alt+N) · 우클릭: 빈 슬라이드로';
+  add.onclick = () => newAlt(true);
+  add.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); altMenu(e.clientX, e.clientY, c); };
+  bar.appendChild(add);
 }
 function moveSlide(from, to) {
   if (to > from) to--;
@@ -1710,6 +1830,7 @@ function buildMenu(name, p) {
       }
       add(mi('새 슬라이드', () => addSlide(), { key: 'Ctrl+N' }), sub('템플릿 골라 새 슬라이드', (q) => layoutGrid(q, (k) => addSlide(k))),
         mi('슬라이드 복제', dupSlide), mi('슬라이드 삭제', deleteSlide), mi('슬라이드 숨기기', toggleHidden, { check: S().hidden }), hr(),
+        sub('안 (1안·2안·3안)', altItems), hr(),
         sub('레이아웃 바꾸기', (q) => layoutGrid(q, applyLayout)), mi('슬라이드 템플릿 편집…', enterTemplateMode), hr(),
         sub('화면 전환', transItems));
       break;
@@ -1930,6 +2051,7 @@ function setupEvents() {
 
   const wrap = $('stageWrap');
   wrap.addEventListener('mousedown', (e) => {
+    if (e.target.closest('#altBar')) return;
     focusArea = 'stage';
     if (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) document.activeElement.blur();
     const node = e.target.closest('.el-layer .el');
@@ -1968,11 +2090,13 @@ function setupEvents() {
     beginMarquee(e, toSlide(e));
   });
   wrap.addEventListener('dblclick', (e) => {
+    if (e.target.closest('#altBar')) return;
     const node = e.target.closest('.el-layer .el');
     if (node && !editing) startEdit(node.dataset.id, e.clientX, e.clientY);
   });
   wrap.addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    if (e.target.closest('#altBar')) return;
     const node = e.target.closest('.el-layer .el');
     if (editing && node?.dataset.id === editing) {
       saveRange();
@@ -2088,7 +2212,7 @@ function setupEvents() {
 
 function onKey(e) {
   if (!$('dlg').classList.contains('hidden')) return;
-  if (!$('setDlg').classList.contains('hidden')) { if (k === 'Escape') closeSettings(false); if (k === 'Enter') closeSettings(true); return; }
+  if (!$('setDlg').classList.contains('hidden')) { const k = e.key; if (k === 'Escape') closeSettings(false); if (k === 'Enter') closeSettings(true); return; }
   if (show) return showKey(e);
   const k = e.key, ctrl = e.ctrlKey || e.metaKey, lk = k.length === 1 ? k.toLowerCase() : k;
   if (!$('backstage').classList.contains('hidden')) { if (k === 'Escape') closeBackstage(); return; }
@@ -2100,7 +2224,11 @@ function onKey(e) {
   if (ctrl && lk === 's') { e.preventDefault(); return save(e.shiftKey); }
   if (ctrl && lk === 'o') { e.preventDefault(); return openDoc(); }
   if (ctrl && k === ',') { e.preventDefault(); return openSettings(); }
+  if (ctrl && e.altKey && lk === 'n' && !tplMode) { e.preventDefault(); return newAlt(true); }   // 새 안 (지금 안 복사)
   if (ctrl && lk === 'n') { e.preventDefault(); return e.shiftKey ? newDocument(doc.theme) : addSlide(); }
+  if (e.altKey && !ctrl && !tplMode && (k === 'ArrowLeft' || k === 'ArrowRight') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) {
+    e.preventDefault(); return switchAlt(altCurOf(S()) + (k === 'ArrowLeft' ? -1 : 1));   // 이전/다음 안
+  }
   if (ctrl && lk === 'p') { e.preventDefault(); return exportPdf(); }
   if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   if (editing) {
