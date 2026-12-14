@@ -59,6 +59,8 @@ function createWindow() {
   });
   if (HIDE) { win.showInactive(); win.webContents.setAudioMuted(true); }
   else win.maximize();
+  // 작업 표시줄에 고정할 때도 새 아이콘이 쓰이게 (고정 바로가기의 아이콘·이름 지정)
+  if (process.platform === 'win32') win.setAppDetails({ appId: 'com.bamgo.slidemaker', appIconPath: path.join(__dirname, 'icon.ico'), appIconIndex: 0, relaunchCommand: '"' + process.execPath + '"', relaunchDisplayName: '슬라이드 메이커' });
   win.loadURL('app://app/renderer/index.html');
   // 창을 닫을 때: 먼저 화면에 "지금 내용 저장해" 하고, 저장이 끝나면 닫음 (입력하던 글이 사라지지 않게)
   let allowClose = false;
