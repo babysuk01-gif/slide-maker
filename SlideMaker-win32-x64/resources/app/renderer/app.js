@@ -1471,43 +1471,70 @@ function closeBackstage() { $('backstage').classList.add('hidden'); }
 function bsPage(page) {
   document.querySelectorAll('.bs-item[data-bs]').forEach((b) => b.classList.toggle('active', b.dataset.bs === page));
   document.querySelectorAll('[data-bspage]').forEach((s) => s.classList.toggle('hidden', s.dataset.bspage !== page));
+  $('backstage').classList.toggle('is-home', page === 'home');
   if (page === 'open') renderRecent();
   if (page === 'home') renderHome();
 }
-// 시작 화면: 이어서 하기 · 새로 만들기 · 최근 파일
+// 시작 화면: 이어서 하기 · 최근 파일 · 새로 만들기
+function slideThumb(d, s, width) {
+  const f = document.createElement('div'); f.className = 'mini-slide';
+  const sc = width / d.w;
+  f.style.width = width + 'px'; f.style.height = d.h * sc + 'px';
+  const r = renderSlide(d, s, { index: 0 });
+  Object.assign(r.style, { transform: `scale(${sc})`, transformOrigin: '0 0', position: 'absolute', left: '0', top: '0' });
+  f.appendChild(r);
+  return f;
+}
+const folderOf = (p) => { const a = p.split(/[\\/]/); return a.length > 1 ? a[a.length - 2] : ''; };
+const baseName = (p) => p.split(/[\\/]/).pop().replace(/\.slides$/i, '');
 function renderHome() {
+  const h = new Date().getHours();
+  $('homeHello').textContent = h >= 5 && h < 11 ? '좋은 아침이에요' : h < 17 && h >= 11 ? '좋은 오후예요' : h >= 17 && h < 22 ? '좋은 저녁이에요' : '늦은 시간까지 수고 많아요';
+  $('homeMore').onclick = () => bsPage('new');
   const c = $('homeContinue');
   c.innerHTML = '';
+  $('homeContinueWrap').classList.toggle('hidden', !doc.slides.length || !!tplMode);
   if (doc.slides.length && !tplMode) {
     const b = document.createElement('button');
     b.className = 'home-continue';
-    const f = document.createElement('div'); f.className = 'hc-frame';
-    const sc = 200 / doc.w; f.style.height = doc.h * sc + 'px';
-    const r = renderSlide(doc, doc.slides[0], { index: 0 });
-    Object.assign(r.style, { transform: `scale(${sc})`, transformOrigin: '0 0', position: 'absolute', left: '0', top: '0' });
-    f.appendChild(r);
-    b.appendChild(f);
-    b.insertAdjacentHTML('beforeend', `<div class="hc-text"><small>이어서 작업하기</small><b>${esc(docName())}</b><span class="muted">슬라이드 ${doc.slides.length}장${filePath ? ' · ' + esc(filePath) : ' · 아직 파일로 저장 안 함'}</span></div>`);
+    b.appendChild(slideThumb(doc, doc.slides[0], 300));
+    b.insertAdjacentHTML('beforeend', `<div class="hc-text">
+      <b>${esc(docName())}</b>
+      <span class="muted">${filePath ? '📁 ' + esc(folderOf(filePath)) : '아직 파일로 저장하지 않았어요'}</span>
+      <span class="muted">슬라이드 ${doc.slides.length}장</span>
+      <span class="hc-go">이어서 쓰기 →</span></div>`);
     b.onclick = closeBackstage;
     c.appendChild(b);
   }
   const th = $('homeThemes');
   if (!th.children.length) for (const t of THEMES) {
     const b = document.createElement('button');
-    b.className = 'bs-theme';
+    b.className = 'home-theme';
     b.appendChild(themeCard(t));
     b.insertAdjacentHTML('beforeend', `<span>${t.name}</span>`);
     b.onclick = () => newDocument(t.id);
     th.appendChild(b);
   }
   const box = $('homeRecent');
-  const list = recent().filter((p) => p !== filePath);
-  box.innerHTML = list.length ? '' : '<p class="muted">아직 없어요.</p>';
+  const list = recent().filter((p) => p !== filePath).slice(0, 8);
+  box.innerHTML = list.length ? '' : '<p class="muted home-empty">최근에 연 파일이 여기에 보여요.</p>';
   for (const p of list) {
     const b = document.createElement('button');
-    b.innerHTML = `<b>${esc(p.split(/[\\/]/).pop().replace(/\.slides$/i, ''))}</b><small>${esc(p)}</small>`;
+    b.className = 'home-file';
+    const ph = document.createElement('div'); ph.className = 'mini-slide ph'; ph.style.width = '100%';
+    b.appendChild(ph);
+    b.insertAdjacentHTML('beforeend', `<b>${esc(baseName(p))}</b><small>📁 ${esc(folderOf(p))}</small>`);
+    b.title = p;
     b.onclick = () => openRecent(p);
     box.appendChild(b);
+    // 첫 슬라이드 미리 보기는 파일을 읽어서 나중에 채움
+    window.api.fileRead(p).then((r) => {
+      if (!r) { b.classList.add('missing'); ph.textContent = '파일을 찾을 수 없어요'; return; }
+      try {
+        const o = JSON.parse(r.text);
+        if (o.doc?.slides?.length) ph.replaceWith(slideThumb(o.doc, o.doc.slides[0], 180));
+      } catch {}
+    });
   }
 }
 function renderRecent() {

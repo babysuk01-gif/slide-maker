@@ -123,13 +123,25 @@
     <button class="bs-item" data-bs="about">정보·단축키</button>
   </nav>
   <div class="bs-body">
-    <section data-bspage="home">
-      <h1>어떤 프레젠테이션을 할까요?</h1>
-      <div id="homeContinue"></div>
-      <h3>새 프레젠테이션</h3>
-      <div class="bs-themes small" id="homeThemes"></div>
-      <div class="home-head"><h3>최근 파일</h3><button class="bs-link" data-cmd="open">📂 다른 파일 열기…</button></div>
-      <div id="homeRecent" class="recent"></div>
+    <section data-bspage="home" class="home">
+      <header class="home-top">
+        <img src="icon.svg" class="home-logo" alt="" />
+        <div><div class="home-app">슬라이드 메이커</div><h1 id="homeHello">안녕하세요</h1></div>
+        <span class="grow"></span>
+        <button class="home-btn" data-cmd="open">📂 파일 열기</button>
+        <button class="home-btn" id="homeMore">☰ 메뉴</button>
+      </header>
+      <div class="home-main">
+        <div class="home-left">
+          <div id="homeContinueWrap"><div class="home-label">이어서 작업하기</div><div id="homeContinue"></div></div>
+          <div class="home-label">최근 파일</div>
+          <div id="homeRecent" class="home-recent"></div>
+        </div>
+        <aside class="home-right">
+          <div class="home-label">새로 만들기</div>
+          <div id="homeThemes" class="home-themes"></div>
+        </aside>
+      </div>
     </section>
     <section data-bspage="new" class="hidden">
       <h1>새로 만들기</h1>
