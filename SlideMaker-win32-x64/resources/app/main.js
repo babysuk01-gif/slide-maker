@@ -4,6 +4,8 @@ const { app, BrowserWindow, ipcMain, protocol, dialog, clipboard, nativeImage, s
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
+// 작업 표시줄이 Electron 기본 그림 대신 이 앱 아이콘을 쓰도록 고유 이름표를 붙임
+if (process.platform === 'win32') app.setAppUserModelId('com.bamgo.slidemaker');
 
 // 시험용 실행 (2026-12-12): 환경 변수 APP_TEST_HIDE=1이면 창을 화면 밖에, 포커스 없이, 작업 표시줄에도 안 보이게, 소리 끄고 띄움.
 // Claude가 고치면서 띄우는 시험 창이 사용자 주 모니터 작업을 방해하지 않게. 보통 실행엔 아무 영향 없음. CDP 검사·스크린샷은 그대로 됨.
