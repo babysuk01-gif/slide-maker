@@ -1132,7 +1132,7 @@ function phItems(p) {
 function layoutMenu(anchor, fn, at) { openPopup(anchor, (p) => layoutGrid(p, fn), at); }
 
 function elementMenu(x, y, td) {
-  const el = selEls()[0];
+  const el = selEls()[0], at = toSlide({ clientX: x, clientY: y });
   openPopup(null, (p) => {
     p.appendChild(mi('잘라내기', () => copySel(true), { key: 'Ctrl+X' }));
     p.appendChild(mi('복사', () => copySel(false), { key: 'Ctrl+C' }));
@@ -1171,6 +1171,8 @@ function elementMenu(x, y, td) {
     }
     p.appendChild(mi('맨 앞으로 가져오기', () => arrange('front')));
     p.appendChild(mi('맨 뒤로 보내기', () => arrange('back')));
+    p.appendChild(hr());
+    p.appendChild(mi('여기에 새 텍스트 상자', () => textBoxAt(at)));
   }, { x, y });
 }
 function slideMenu(x, y) {
@@ -1195,13 +1197,25 @@ function slideMenu(x, y) {
   }, { x, y });
 }
 function stageMenu(x, y) {
+  const at = toSlide({ clientX: x, clientY: y });
   openPopup(null, (p) => {
+    p.appendChild(mi('여기에 새 텍스트 상자', () => textBoxAt(at)));
+    p.appendChild(hr());
     p.appendChild(mi('붙여넣기', paste, { key: 'Ctrl+V' }));
     p.appendChild(hr());
     p.appendChild(mi('새 슬라이드', () => addSlide(), { key: 'Ctrl+N' }));
     if (!tplMode) p.appendChild(sub('레이아웃 바꾸기', (q) => layoutGrid(q, applyLayout)));
     p.appendChild(mi('눈금선', () => { showGrid = !showGrid; renderStage(); }, { check: showGrid }));
   }, { x, y });
+}
+// 우클릭한 자리에 텍스트 상자를 만들고 바로 입력 (슬라이드 밖이면 안쪽으로 당김)
+function textBoxAt(at) {
+  if (insertMode) setInsertMode(null);
+  const w = 240, h = 30;
+  const x = Math.max(0, Math.min(at.x, doc.w - w)), y = Math.max(0, Math.min(at.y, doc.h - h));
+  const el = newTextBox(x, y, w, h);
+  addElement(el, true);
+  autoGrow(el, nodeOf(el.id)); drawSelection();
 }
 function toggleHidden() { change(() => (S().hidden = !S().hidden)); }
 
