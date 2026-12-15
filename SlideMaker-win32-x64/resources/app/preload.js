@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('api', {
   exportPptx: call('export-pptx'),
   exportPdf: call('export-pdf'),
   onFlushBeforeClose: (cb) => ipcRenderer.on('flush-before-close', () => cb()),
+  onFlushNow: (cb) => ipcRenderer.on('flush-now', () => cb()),
   saveSync: (data) => ipcRenderer.sendSync('save-sync', data),
   closeReady: call('close-ready'),
   askSave: call('ask-save'),

@@ -126,7 +126,7 @@ function newDocObj(themeId = 'basic', w = 960, h = 540) {
 
 // ---------- 상태 ----------
 let doc = newDocObj();
-let changeNo = 0, savingNow = false;
+let changeNo = 0, savingNow = false, saveError = '';   // saveError: 파일 저장이 막혔을 때 이유 (다시 시도 중)
 let cur = 0, sel = [], editing = null, editStart = null, filePath = null, dirty = false;
 let undoStack = [], redoStack = [];
 let zoomMode = 'fit', zoom = 1;
@@ -143,16 +143,35 @@ const canEdit = (el) => !!el && !el.field && (el.type === 'text' || el.type === 
 const textTargets = () => selEls().filter((el) => canEdit(el) || el.field);
 
 // ---------- 실행 취소 ----------
-const snapshot = () => JSON.stringify({ doc, cur });
-function pushUndo() { undoStack.push(snapshot()); if (undoStack.length > 80) undoStack.shift(); redoStack = []; }
+// 실행 취소 기록엔 그림(data: 긴 글자)을 통째로 넣지 않고 번호만 넣음 → 그림이 많은 파일도 기록이 가볍고 빠름 (2026-12-15 최적화)
+// 그림 글자는 imgPool에 한 번만 보관 (같은 그림은 같은 번호)
+const imgPool = new Map(), imgByKey = [];
+const packImg = (_k, v) => {
+  if (typeof v === 'string' && v.length > 2000 && v.startsWith('data:')) {
+    let id = imgPool.get(v);
+    if (id === undefined) { id = imgByKey.length; imgByKey.push(v); imgPool.set(v, id); }
+    return '\u0001img:' + id;
+  }
+  return v;
+};
+const unpackImg = (_k, v) => (typeof v === 'string' && v.startsWith('\u0001img:') ? imgByKey[+v.slice(5)] : v);
+const snapshot = () => JSON.stringify({ doc, cur }, packImg);
+// 실행 취소 기록: 최대 80번, 그림이 많은 큰 파일이면 합계 약 150MB(글자 수)까지만 → 메모리가 넘치지 않게
+const UNDO_MAX = 80, UNDO_BYTES = 150e6;
+let undoBytes = 0;
+function pushUndo() {
+  const s = snapshot();
+  undoStack.push(s); undoBytes += s.length; redoStack = [];
+  while (undoStack.length > 1 && (undoStack.length > UNDO_MAX || undoBytes > UNDO_BYTES)) undoBytes -= undoStack.shift().length;
+}
 function restore(str) {
-  const o = JSON.parse(str);
+  const o = JSON.parse(str, unpackImg);
   doc = o.doc; cur = clamp(o.cur, 0, doc.slides.length - 1);
   editing = null; sel = sel.filter((id) => findEl(id));
   markDirty(); renderAll();
 }
-function undo() { if (editing) finishEdit(true); if (!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); }
-function redo() { if (!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); }
+function undo() { if (editing) finishEdit(true); if (!undoStack.length) return; redoStack.push(snapshot()); const s = undoStack.pop(); undoBytes -= s.length; restore(s); }
+function redo() { if (!redoStack.length) return; const n = snapshot(); undoStack.push(n); undoBytes += n.length; restore(redoStack.pop()); }
 function change(fn) { if (editing) syncEdit(); pushUndo(); fn(); markDirty(); renderAll(); }
 function markDirty() { dirty = true; changeNo++; updateTitle(); scheduleAutosave(); }
 
@@ -288,7 +307,9 @@ function updateTitle() {
     return;
   }
   $('docName').textContent = docName();
-  $('dirtyMark').textContent = !filePath ? '· 자동 보관됨 (파일로 남기려면 Ctrl+S)' : dirty || savingNow ? '· 저장 중…' : '· 저장됨';
+  $('dirtyMark').textContent = saveError ? '· ⚠ 저장이 막혔어요 — 다시 시도 중' : !filePath ? '· 자동 보관됨 (파일로 남기려면 Ctrl+S)' : dirty || savingNow ? '· 저장 중…' : '· 저장됨';
+  $('dirtyMark').classList.toggle('save-error', !!saveError);
+  $('dirtyMark').title = saveError ? saveError + '\n작업 내용은 앱 안 자동 보관본에 따로 남아 있어요.' : '';
   document.title = `${docName()} - 슬라이드 메이커`;
 }
 
@@ -902,6 +923,9 @@ function toTrash(item) {   // change() 안에서 부름
   doc.trash = doc.trash || [];
   doc.trash.unshift({ id: uid(), when: Date.now(), ...clone(item) });
   if (doc.trash.length > TRASH_MAX) doc.trash.length = TRASH_MAX;
+  // 그림이 많아 휴지통이 너무 커지면(약 30MB) 오래된 것부터 비움 → 파일이 무거워지지 않게
+  let size = 0;
+  for (let i = 0; i < doc.trash.length; i++) { size += JSON.stringify(doc.trash[i]).length; if (size > 30e6 && i > 0) { doc.trash.length = i; break; } }
   return true;
 }
 const trashToast = () => toast('휴지통에 넣었어요', '휴지통 열기', openTrash);
@@ -1711,10 +1735,14 @@ function previewTransition() {
 // 자동 저장 (스크리브너처럼): 손을 멈추면 0.6초 뒤, 계속 치고 있어도 최소 2초마다 저장.
 // 파일로 저장한 문서는 그 파일에도 바로 저장, 아직 파일이 없는 문서는 %APPDATA%\slidemaker\autosave.json에 보관.
 // 창을 닫을 때도 마지막 내용을 저장한 뒤 닫힘 (main.js 'close').
-let autoTimer = null, lastSave = 0, saveChain = Promise.resolve();
+let autoTimer = null, retryTimer = null, lastSave = 0, lastDocSize = 0, saveChain = Promise.resolve();
+// "Error invoking remote method 'file-save': Error: …" 같은 앞머리를 떼고 이유만
+const cleanErr = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': /, '').replace(/^Error: /, '');
 function scheduleAutosave() {
   clearTimeout(autoTimer);
-  autoTimer = setTimeout(autosaveNow, Date.now() - lastSave > 2000 ? 0 : 600);
+  // 보통은 쉬면 0.6초 뒤, 계속 쳐도 2초마다. 그림이 많아 5MB가 넘는 큰 파일은 쉬면 1.5초 뒤, 계속 쳐도 8초마다 (디스크가 쉴 틈 없이 바쁘지 않게)
+  const big = lastDocSize > 5e6;
+  autoTimer = setTimeout(autosaveNow, Date.now() - lastSave > (big ? 8000 : 2000) ? 0 : big ? 1500 : 600);
 }
 function autosaveNow() {
   clearTimeout(autoTimer);
@@ -1722,8 +1750,10 @@ function autosaveNow() {
   lastSave = Date.now();
   if (tplMode) { templates = { w: doc.w, h: doc.h, slides: doc.slides }; dirty = false; return saveTemplates(); }
   const no = changeNo, path = filePath, wasDirty = dirty;
-  const box = JSON.stringify({ doc, filePath, cur, dirty });
-  const fileText = path && wasDirty ? JSON.stringify({ app: 'SlideMaker', v: 1, doc }) : null;
+  const dj = JSON.stringify(doc);   // 큰 파일도 한 번만 글자로 바꿈
+  lastDocSize = dj.length;
+  const box = `{"doc":${dj},"filePath":${JSON.stringify(filePath)},"cur":${cur},"dirty":${dirty}}`;
+  const fileText = path && wasDirty ? `{"app":"SlideMaker","v":1,"doc":${dj}}` : null;
   savingNow = true;
   saveChain = saveChain.then(async () => {
     await window.api.autosaveWrite(box);
@@ -1731,8 +1761,15 @@ function autosaveNow() {
       await window.api.fileSave({ path, text: fileText });
       if (changeNo === no && filePath === path) dirty = false;
     }
-  }).catch((e) => { console.error(e); toast('자동 저장에 실패했어요: ' + e.message); })
-    .finally(() => { savingNow = false; updateTitle(); });
+    if (saveError) { saveError = ''; toast('다시 저장됐어요'); }
+  }).catch((e) => {
+    // 저장이 막혀도(OneDrive 잠금·디스크 꽉 참·USB 뺌 등) 알리고 5초마다 다시 시도. 알림은 이유가 바뀔 때만.
+    const msg = cleanErr(e);
+    console.error(e);
+    if (msg !== saveError) toast('저장이 막혔어요: ' + msg + ' — 계속 다시 시도할게요');
+    saveError = msg;
+    clearTimeout(retryTimer); retryTimer = setTimeout(() => { if (saveError) autosaveNow(); }, 5000);
+  }).finally(() => { savingNow = false; updateTitle(); });
   return saveChain;
 }
 window.beforeAppUpdate = () => { localStorage.setItem('updateRestart', String(Date.now())); return autosaveNow(); };
@@ -1749,6 +1786,12 @@ addEventListener('beforeunload', () => {
     });
   } catch (e) { console.error(e); }
 });
+window.api.onFlushNow?.(() => { autosaveNow(); });
+// 예상 못 한 오류가 나면 일단 지금 내용을 바로 보관 (오류가 반복돼도 10초에 한 번만)
+let lastErrSave = 0;
+const saveOnError = (e) => { console.error('오류:', e?.message || e?.reason || e); if (Date.now() - lastErrSave > 10000) { lastErrSave = Date.now(); try { autosaveNow(); } catch {} } };
+addEventListener('error', saveOnError);
+addEventListener('unhandledrejection', saveOnError);
 window.api.onFlushBeforeClose(async () => {
   try { await autosaveNow(); } finally { window.api.closeReady(); }
 });
@@ -1763,7 +1806,7 @@ async function save(saveAs) {
   const text = JSON.stringify({ app: 'SlideMaker', v: 1, doc });
   let p;
   try { p = await window.api.fileSave({ path: filePath, text, saveAs, defaultName: docName() + '.slides' }); }
-  catch (e) { alert('저장하지 못했어요.\n' + e.message); return false; }
+  catch (e) { alert('저장하지 못했어요.\n' + cleanErr(e) + '\n\n작업 내용은 앱 안 자동 보관본에 남아 있어요. 다른 곳에 "다른 이름으로 저장"을 해 보세요.'); return false; }
   if (!p) return false;
   filePath = p; dirty = false;
   addRecent(p); updateTitle(); autosaveNow(); closeBackstage();
@@ -1779,7 +1822,7 @@ async function confirmDiscard() {
 }
 function loadDoc(d, path) {
   doc = d; filePath = path; cur = 0; sel = []; editing = null; dirty = false;
-  undoStack = []; redoStack = []; zoomMode = 'fit';
+  undoStack = []; redoStack = []; undoBytes = 0; zoomMode = 'fit';
   closeBackstage(); renderAll(); updateTitle(); autosaveNow();
 }
 const parseDocText = (t) => { try { const o = JSON.parse(t); return o?.doc && Array.isArray(o.doc.slides) && o.doc.slides.length ? o.doc : null; } catch { return null; } };
@@ -2158,7 +2201,7 @@ function enterTemplateMode() {
   tplMode = { doc, cur, filePath, dirty, undoStack, redoStack };
   doc = { v: 1, w: templates.w, h: templates.h, theme: tplMode.doc.theme, slides: clone(templates.slides) };
   cur = Math.max(0, templates.slides.findIndex((t) => t.id === tplMode.doc.slides[tplMode.cur]?.layout));
-  sel = []; undoStack = []; redoStack = []; filePath = null; dirty = false;
+  sel = []; undoStack = []; redoStack = []; undoBytes = 0; filePath = null; dirty = false;
   document.body.classList.add('tpl-mode');
   $('tplBar').classList.remove('hidden');
   if (view !== 'normal') setView('normal');
@@ -2172,6 +2215,7 @@ function exitTemplateMode() {
   saveTemplates();
   const th = doc.theme;
   ({ doc, cur, filePath, dirty, undoStack, redoStack } = tplMode);
+  undoBytes = undoStack.reduce((n, x) => n + x.length, 0);
   tplMode = null; sel = [];
   document.body.classList.remove('tpl-mode');
   $('tplBar').classList.add('hidden');

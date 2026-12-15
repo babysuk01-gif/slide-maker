@@ -371,3 +371,6 @@ body.focus-mode .alt-bar .alt-add { color: rgba(255,255,255,.5); }
 .trash-none { color: var(--muted); text-align: center; padding: 28px 0; }
 .trash-dlg .dlg-btns .grow { flex: 1; }
 .trash-dlg .dlg-btns button:disabled { opacity: .4; }
+
+/* 저장이 막혔을 때 제목 옆 알림 */
+#dirtyMark.save-error { color: #b0453a; font-weight: 700; }

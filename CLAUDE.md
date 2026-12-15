@@ -28,6 +28,7 @@
   - 분할 보기(2026-12-15 사용자: 두 창, 둘 다 고치기 · 고르기는 슬라이드 목록에서): 편집기는 하나(.center), 다른 창 #splitPane은 그림(renderSlide)만. `splitT={id,alt}` = 다른 창 내용, `splitAct` L/R = 편집기 자리. 다른 창을 누르면 `splitActivate`가 편집기를 그 자리로 옮기고(.workspace.split-r로 순서 바꿈) 그 슬라이드·안을 엶. 목록에서 고른 슬라이드는 고치는 창으로. 다른 창 슬라이드는 목록에 점선(.split-other). Ctrl+\, 상태 줄 버튼, 보기 메뉴. 오른쪽 너비 `splitW`(--splitW).
   - 휴지통(2026-12-15 사용자): Delete로 지운 개체·슬라이드·안은 `doc.trash`(파일 안, 최근 40개)로. 편집 메뉴 → 휴지통…에서 되살리기·영구 삭제·비우기. 빈 글 상자는 안 넣음.
   - 안전한 저장(2026-12-15 사용자: 저장 중 건물 전기가 나가 .slides 속이 전부 0이 됨): main.js `durableWrite` = 임시 파일에 쓰고 fsync → 다시 읽어 비교 → 바꿔치기. .slides는 바꾸기 전 멀쩡한 이전 내용을 `%APPDATA%\슬라이드 메이커\backups\<이름>__<해시>\`에 5분마다 하나(최근 40개). autosave.json은 autosave.prev.json도 남기고 읽을 때 깨졌으면 prev로. 깨진 파일을 열면 가장 최근 예비본으로 되살릴지 물어봄, 파일 메뉴 → 예비본(자동 백업)에서 시간 골라 되돌리기(Ctrl+Z 됨). 주의: userData는 productName 따라 `%APPDATA%\슬라이드 메이커` (slidemaker 아님).
+  - 마무리 대비(2026-12-15 사용자: 모두 대비한 최적화): 앱은 하나만 켜짐(requestSingleInstanceLock, 시험 창은 데이터 폴더가 달라 괜찮음). 같은 파일 쓰기는 한 줄로(`queued`), 임시 파일 이름은 매번 다름, OneDrive·백신 잠금(EPERM/EBUSY)은 다시 시도, 오류는 쉬운 말(`friendlyError`). 저장이 막히면 제목 옆 빨간 경고 + 5초마다 다시 시도. 화면이 죽으면 저절로 다시 불러옴(render-process-gone), 응답 없으면 물어봄. 절전·잠금·Windows 끄기 직전 저장(flush-now). 실행 취소 기록은 그림을 번호로만(`packImg`/`imgPool`) + 합계 150MB 한도, 5MB 넘는 큰 파일은 자동 저장 간격을 늘림. 휴지통 30MB 넘으면 오래된 것부터. 27MB(그림 40장) 시험: 고칠 때 48→6ms, 메모리 약 2GB→33MB.
   - `render.js`: 슬라이드 그리기(편집·미리 보기·쇼·PDF 공용), 테마·도형 모양.
   - `export.js`: pptx 만들기(pptxgenjs) · PDF 인쇄 화면.
   - `vendor/pptxgen.bundle.js`: pptxgenjs 브라우저용 파일(node_modules에서 복사해 git에 넣음).

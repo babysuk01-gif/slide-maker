@@ -1,9 +1,12 @@
 // 슬라이드 메이커 — 메인 프로세스
 // 템플릿 기본 기능: app:// 프로토콜, 코드 변경 알림(새로고침/다시 시작), userData 경로.
-const { app, BrowserWindow, ipcMain, protocol, dialog, clipboard, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, dialog, clipboard, nativeImage, shell, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
+// 앱을 두 번 켜면 두 창이 서로의 저장을 덮어씀 → 하나만 켜지고, 또 켜면 이미 켜진 창을 앞으로 (시험 창은 따로 데이터 폴더라 상관없음)
+if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+app.on('second-instance', () => { const w = BrowserWindow.getAllWindows()[0]; if (w) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); } });
 // 작업 표시줄이 Electron 기본 그림 대신 이 앱 아이콘을 쓰도록 고유 이름표를 붙임
 if (process.platform === 'win32') app.setAppUserModelId('com.bamgo.slidemaker');
 
@@ -71,6 +74,25 @@ function createWindow() {
     setTimeout(() => { allowClose = true; if (!win.isDestroyed()) win.close(); }, 4000);   // 화면이 멈췄어도 4초 뒤엔 닫힘
   });
   win.allowClose = () => { allowClose = true; win.close(); };
+  // 화면 부분이 갑자기 죽으면(메모리 부족 등) 저절로 다시 열기 → 자동 보관본에서 하던 작업이 되살아남
+  let crashes = 0;
+  win.webContents.on('render-process-gone', (_e, d) => {
+    if (d.reason === 'clean-exit' || win.isDestroyed()) return;
+    console.error('화면이 멈춤:', d.reason);
+    if (++crashes > 3) return;   // 계속 죽으면 무한 반복하지 않게
+    setTimeout(() => { if (!win.isDestroyed()) win.webContents.reload(); }, 500);
+  });
+  // 화면이 한참 응답이 없으면 물어봄
+  let asking = false;
+  win.on('unresponsive', async () => {
+    if (asking || HIDE) return; asking = true;
+    const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['조금 더 기다리기', '다시 불러오기'], defaultId: 0, cancelId: 0, noLink: true,
+      title: '슬라이드 메이커', message: '화면이 응답하지 않아요.', detail: '다시 불러와도 몇 초 전까지의 작업은 자동 보관본에서 되살아나요.' });
+    asking = false;
+    if (r.response === 1 && !win.isDestroyed()) win.webContents.forcefullyCrashPage();
+  });
+  // Windows를 끄거나 로그아웃할 때도 마지막 내용 저장
+  win.on('query-session-end', () => { if (!win.isDestroyed()) win.webContents.send('flush-now'); });
 }
 ipcMain.handle('close-ready', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w && w.allowClose) w.allowClose(); });
 
@@ -121,7 +143,7 @@ const DOC_FILTERS = [{ name: '슬라이드 메이커 파일', extensions: ['slid
 // 지금: ① 임시 파일에 쓰고 fsync(디스크에 끝까지 쓴 것 확인) ② 다시 읽어 똑같은지 검사 ③ 바꿔치기.
 //       그리고 .slides는 바꾸기 전 멀쩡한 이전 내용을 userData\backups\에 예비본으로 남김(5분에 하나, 파일마다 최근 40개).
 //       자동 보관본(autosave.json)도 바로 전 것을 autosave.prev.json으로 남김.
-const BACKUP_EVERY = 5 * 60 * 1000, BACKUP_KEEP = 40;
+const BACKUP_EVERY = 5 * 60 * 1000, BACKUP_KEEP = 40, lastBackupAt = new Map();
 const backupRoot = () => path.join(app.getPath('userData'), 'backups');
 function goodJson(buf) {
   if (!buf || !buf.length) return false;
@@ -152,8 +174,11 @@ async function keepBackup(p, kind) {
       return;
     }
     if (kind !== 'doc') return;
+    const key = path.resolve(p).toLowerCase();
+    if (Date.now() - (lastBackupAt.get(key) || 0) < BACKUP_EVERY) return;   // 폴더를 매번 뒤지지 않게 기억
     const dir = backupDirOf(p), list = listBackups(p);
-    if (list.length && Date.now() - list[0].when < BACKUP_EVERY) return;
+    if (list.length && Date.now() - list[0].when < BACKUP_EVERY) { lastBackupAt.set(key, list[0].when); return; }
+    lastBackupAt.set(key, Date.now());
     const cur = await fsp.readFile(p).catch(() => null);
     if (!goodJson(cur)) return;   // 이미 깨진 건 예비본으로 안 남김
     await fsp.mkdir(dir, { recursive: true });
@@ -163,26 +188,62 @@ async function keepBackup(p, kind) {
   } catch (err) { console.warn('예비본을 남기지 못함', err); }
 }
 // 디스크에 끝까지 쓰고(fsync) 다시 읽어 확인한 뒤 바꿔치기
+let tmpNo = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// OneDrive·백신이 파일을 잠깐 잡고 있으면 바꿔치기가 실패함 → 조금 기다렸다 다시 (최대 약 3초)
+async function renameRetry(a, b) {
+  for (let i = 0; ; i++) {
+    try { return await fsp.rename(a, b); }
+    catch (err) { if (i >= 8 || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw err; await sleep(100 + i * 60); }
+  }
+}
 async function durableWrite(p, data) {
   const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
-  const tmp = p + '.tmp-' + process.pid;
-  const fh = await fsp.open(tmp, 'w');
-  try { await fh.writeFile(buf); await fh.sync(); } finally { await fh.close(); }
-  const back = await fsp.readFile(tmp);
-  if (!back.equals(buf)) { await fsp.rm(tmp, { force: true }); throw new Error('저장한 내용을 다시 확인하지 못했어요'); }
-  await fsp.rename(tmp, p);
+  const tmp = `${p}.tmp-${process.pid}-${++tmpNo}`;
+  try {
+    const fh = await fsp.open(tmp, 'w');
+    try { await fh.writeFile(buf); await fh.sync(); } finally { await fh.close(); }
+    const back = await fsp.readFile(tmp);
+    if (!back.equals(buf)) throw new Error('저장한 내용을 다시 확인하지 못했어요');
+    await renameRetry(tmp, p);
+  } catch (err) {
+    await fsp.rm(tmp, { force: true }).catch(() => {});
+    throw friendlyError(err);
+  }
+}
+function friendlyError(err) {
+  const m = { ENOSPC: '저장 공간(디스크)이 꽉 찼어요', EPERM: '파일이 다른 프로그램(OneDrive·백신 등)에 잡혀 있거나 쓸 권한이 없어요', EBUSY: '파일이 다른 프로그램에 잡혀 있어요',
+    EACCES: '이 폴더에 쓸 권한이 없어요', ENOENT: '폴더를 찾을 수 없어요 (USB를 뺐거나 폴더를 옮겼을 수 있어요)', EROFS: '읽기 전용 위치라 쓸 수 없어요' }[err.code];
+  if (!m) return err;
+  const e = new Error(m); e.code = err.code; return e;
+}
+// 같은 파일에 동시에 쓰지 않게 한 줄로 세움 (Ctrl+S와 자동 저장이 겹칠 때)
+const writeQueue = new Map();
+function queued(p, job) {
+  const key = path.resolve(p).toLowerCase();
+  const next = (writeQueue.get(key) || Promise.resolve()).catch(() => {}).then(job);
+  writeQueue.set(key, next);
+  next.finally(() => { if (writeQueue.get(key) === next) writeQueue.delete(key); }).catch(() => {});
+  return next;
 }
 async function writeAtomic(p, data, kind) {
-  if (kind) await keepBackup(p, kind);
-  await durableWrite(p, data);
+  return queued(p, async () => {
+    if (kind) await keepBackup(p, kind);
+    await durableWrite(p, data);
+  });
 }
 function durableWriteSync(p, data) {
   const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
-  const tmp = p + '.tmp-' + process.pid;
-  const fd = fs.openSync(tmp, 'w');
-  try { let off = 0; while (off < buf.length) off += fs.writeSync(fd, buf, off, buf.length - off); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-  if (!fs.readFileSync(tmp).equals(buf)) { fs.rmSync(tmp, { force: true }); throw new Error('저장 확인 실패'); }
-  fs.renameSync(tmp, p);
+  const tmp = `${p}.tmp-${process.pid}-${++tmpNo}`;
+  try {
+    const fd = fs.openSync(tmp, 'w');
+    try { let off = 0; while (off < buf.length) off += fs.writeSync(fd, buf, off, buf.length - off); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    if (!fs.readFileSync(tmp).equals(buf)) throw new Error('저장 확인 실패');
+    for (let i = 0; ; i++) {
+      try { fs.renameSync(tmp, p); break; }
+      catch (err) { if (i >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw err; const t = Date.now() + 80; while (Date.now() < t); }
+    }
+  } catch (err) { try { fs.rmSync(tmp, { force: true }); } catch {} throw err; }
 }
 // 열 때 파일이 깨져 있으면 예비본 목록을 같이 돌려줌
 const withBackups = (p, text) => (goodJson(text) ? { path: p, text } : { path: p, text, broken: true, backups: listBackups(p) });
@@ -303,6 +364,10 @@ app.whenReady().then(() => {
   registerProtocol();
   createWindow();
   watchCode();
+  // 절전·화면 잠금 직전에 마지막 내용 저장 (노트북 덮개를 닫을 때 등)
+  const flushAll = () => BrowserWindow.getAllWindows().forEach((w) => { if (!w.isDestroyed()) w.webContents.send('flush-now'); });
+  powerMonitor.on('suspend', flushAll);
+  powerMonitor.on('lock-screen', flushAll);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
