@@ -11,7 +11,11 @@ if (-not $Out) {
 }
 $st = git -C (Split-Path $PSScriptRoot) status --porcelain --untracked-files=no
 if ($st) { Write-Warning "commit 안 된 코드가 있어요 (설치 파일엔 지금 상태가 들어감):`n$st" }
-& $iscc /Q "/O$Out" (Join-Path $PSScriptRoot 'setup.iss')
+# 드롭박스 폴더에 바로 만들면 드롭박스가 파일을 잡아서 실패함 → 임시 폴더에 만들고 복사
+$tmp = Join-Path $env:TEMP 'slidemaker-build'
+& $iscc /Q "/O$tmp" (Join-Path $PSScriptRoot 'setup.iss')
 if ($LASTEXITCODE) { throw "설치 마법사 만들기 실패 ($LASTEXITCODE)" }
+New-Item -ItemType Directory -Force $Out | Out-Null
+Copy-Item (Join-Path $tmp 'SlideMaker-Setup.exe') $Out -Force
 $f = Get-Item (Join-Path $Out 'SlideMaker-Setup.exe')
 '{0}  ({1:N0} MB)' -f $f.FullName, ($f.Length / 1MB)
