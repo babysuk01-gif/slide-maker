@@ -437,7 +437,8 @@ ipcMain.handle('presence-check', async (_e, p) => {
   return out;
 });
 
-// 앱 코드 업데이트: 드롭박스의 app-code.git과 맞춤 (켤 때·5분마다·드롭박스에 새 코드가 내려올 때)
+// 앱 코드 업데이트: GitHub(remote "github", 2026-12-16 사용자: 코드는 GitHub로)과 맞춤. 없으면 예전 드롭박스 app-code.git(remote "dropbox")
+// 켤 때 15초 뒤·3분마다 (드롭박스면 새 코드가 내려올 때도 바로)
 // 이 컴퓨터가 뒤처졌고 고치는 중인 파일이 없으면 받아서(fast-forward) → watchCode가 알아채고 앱이 스스로 새로워짐
 // 이 컴퓨터가 앞서 있으면(여기서 commit) 보냄. 양쪽이 따로 고쳤으면 건드리지 않음
 const ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -449,24 +450,29 @@ function findGit() {
   return null;
 }
 const git = (args) => new Promise((res, rej) => execFile(findGit(), ['-C', ROOT, ...args], { windowsHide: true, timeout: 120000 }, (err, out, eo) => (err ? rej(new Error(String(eo || err.message).trim())) : res(String(out).trim()))));
-let syncing = null, lastSync = null;
+let syncing = null, lastSync = null, REMOTE = null;
+async function pickRemote() {
+  const list = (await git(['remote'])).split(/\s+/);
+  return ['github', 'dropbox'].find((r) => list.includes(r)) || null;
+}
 async function codeSync() {
   if (HIDE && process.env.SLIDEMAKER_CODE_SYNC !== '1') return { state: 'off' };   // 시험 창은 진짜 코드를 받지 않음
   if (!fs.existsSync(path.join(ROOT, '.git')) || !findGit()) return { state: 'no-git' };
-  try { await git(['remote', 'get-url', 'dropbox']); } catch { return { state: 'no-remote' }; }
-  await git(['fetch', 'dropbox', '--quiet']);
+  const R = REMOTE = await pickRemote();
+  if (!R) return { state: 'no-remote' };
+  await git(['fetch', R, '--quiet']);
   const head = await git(['rev-parse', 'HEAD']);
-  const remote = await git(['rev-parse', '--verify', '--quiet', 'dropbox/main']).catch(() => '');
-  if (!remote) { await git(['push', '--quiet', 'dropbox', 'HEAD:main']); return { state: 'pushed' }; }
+  const remote = await git(['rev-parse', '--verify', '--quiet', R + '/main']).catch(() => '');
+  if (!remote) { await git(['push', '--quiet', R, 'HEAD:main']); return { state: 'pushed', remote: R }; }
   if (head === remote) return { state: 'same' };
-  const behind = +(await git(['rev-list', '--count', 'HEAD..dropbox/main']));
-  const ahead = +(await git(['rev-list', '--count', 'dropbox/main..HEAD']));
+  const behind = +(await git(['rev-list', '--count', `HEAD..${R}/main`]));
+  const ahead = +(await git(['rev-list', '--count', `${R}/main..HEAD`]));
   if (behind && !ahead) {
     if (await git(['status', '--porcelain', '--untracked-files=no'])) return { state: 'busy' };   // 이 컴퓨터에서 코드를 고치는 중
-    await git(['merge', '--ff-only', '--quiet', 'dropbox/main']);
-    return { state: 'updated', n: behind };
+    await git(['merge', '--ff-only', '--quiet', R + '/main']);
+    return { state: 'updated', n: behind, remote: R };
   }
-  if (ahead && !behind) { await git(['push', '--quiet', 'dropbox', 'HEAD:main']); return { state: 'pushed', n: ahead }; }
+  if (ahead && !behind) { await git(['push', '--quiet', R, 'HEAD:main']); return { state: 'pushed', n: ahead, remote: R }; }
   return { state: 'diverged' };
 }
 function runCodeSync() {
@@ -478,9 +484,9 @@ function runCodeSync() {
 ipcMain.handle('code-sync', () => runCodeSync());
 function startCodeSync() {
   setTimeout(runCodeSync, 15000);
-  setInterval(runCodeSync, 5 * 60 * 1000);
-  // 드롭박스가 새 코드를 내려받으면 바로 (app-code.git\refs\heads가 바뀜)
-  git(['remote', 'get-url', 'dropbox']).then((u) => {
+  setInterval(runCodeSync, 3 * 60 * 1000);
+  // 드롭박스 쪽이면 새 코드가 내려올 때 바로 (app-code.git\refs\heads가 바뀜)
+  pickRemote().then((r) => (r === 'dropbox' ? git(['remote', 'get-url', 'dropbox']) : Promise.reject())).then((u) => {
     let t = null;
     try { fs.watch(path.join(u, 'refs', 'heads'), () => { clearTimeout(t); t = setTimeout(runCodeSync, 5000); }); } catch {}
   }).catch(() => {});
