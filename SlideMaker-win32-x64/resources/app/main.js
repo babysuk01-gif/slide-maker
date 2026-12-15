@@ -438,7 +438,8 @@ ipcMain.handle('presence-check', async (_e, p) => {
 });
 
 // 앱 코드 업데이트: GitHub(remote "github", 2026-12-16 사용자: 코드는 GitHub로)과 맞춤. 없으면 예전 드롭박스 app-code.git(remote "dropbox")
-// GitHub 확인은 하루에 한 번만 (2026-12-16 사용자). 마지막 확인 시각은 userData\code-sync.json — 켤 때와 1시간마다 "하루 지났나?"만 봄
+// GitHub 확인은 앱을 켤 때마다 한 번 (2026-12-16 사용자: 하루 한 번 → "킬 때마다"로 바꿈). 켜져 있는 동안엔 다시 확인하지 않음
+// 마지막 확인 결과는 userData\code-sync.json에 남김
 // (commit하면 post-commit hook이 바로 GitHub로 올리는 건 그대로)
 // 이 컴퓨터가 뒤처졌고 고치는 중인 파일이 없으면 받아서(fast-forward) → watchCode가 알아채고 앱이 스스로 새로워짐
 // 이 컴퓨터가 앞서 있으면(여기서 commit) 보냄. 양쪽이 따로 고쳤으면 건드리지 않음
@@ -483,17 +484,12 @@ function runCodeSync() {
   return syncing;
 }
 ipcMain.handle('code-sync', () => runCodeSync());
-const DAY = 24 * 60 * 60 * 1000;
 const syncStamp = () => path.join(app.getPath('userData'), 'code-sync.json');
-function dailyCodeSync() {
-  let last = 0;
-  try { last = JSON.parse(fs.readFileSync(syncStamp(), 'utf8')).at || 0; } catch {}
-  if (Date.now() - last < DAY) return;
+function startupCodeSync() {
   runCodeSync().then((r) => { if (r.state !== 'error') try { fs.writeFileSync(syncStamp(), JSON.stringify({ at: Date.now(), state: r.state })); } catch {} });
 }
 function startCodeSync() {
-  setTimeout(dailyCodeSync, 15000);
-  setInterval(dailyCodeSync, 60 * 60 * 1000);
+  setTimeout(startupCodeSync, 5000);   // 창이 뜬 뒤 조금 있다가 (켜는 속도에 영향 없게)
   // 드롭박스 쪽이면 새 코드가 내려올 때 바로 (app-code.git\refs\heads가 바뀜)
   pickRemote().then((r) => (r === 'dropbox' ? git(['remote', 'get-url', 'dropbox']) : Promise.reject())).then((u) => {
     let t = null;
