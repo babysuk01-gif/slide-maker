@@ -451,7 +451,9 @@ function findGit() {
   for (const g of c) { try { require('child_process').execFileSync(g, ['--version'], { windowsHide: true, stdio: 'ignore' }); return (GIT = g); } catch {} }
   return null;
 }
-const git = (args) => new Promise((res, rej) => execFile(findGit(), ['-C', ROOT, ...args], { windowsHide: true, timeout: 120000 }, (err, out, eo) => (err ? rej(new Error(String(eo || err.message).trim())) : res(String(out).trim()))));
+// 로그인 창·암호 묻기는 절대 안 띄움 (공개 저장소라 필요 없음, 못 받으면 조용히 넘어감)
+const GIT_QUIET = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+const git = (args) => new Promise((res, rej) => execFile(findGit(), ['-c', 'credential.interactive=never', '-C', ROOT, ...args], { windowsHide: true, timeout: 120000, env: GIT_QUIET }, (err, out, eo) => (err ? rej(new Error(String(eo || err.message).trim())) : res(String(out).trim()))));
 let syncing = null, lastSync = null, REMOTE = null;
 async function pickRemote() {
   const list = (await git(['remote'])).split(/\s+/);

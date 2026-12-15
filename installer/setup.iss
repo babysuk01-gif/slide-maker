@@ -1,7 +1,7 @@
 ﻿; 슬라이드 메이커 설치 마법사 (Inno Setup 6) — 2026-12-16 사용자: "exe말고 설치마법사로 한번에 다운받게"
 ; 만들기: installer\build.ps1 (→ 드롭박스\슬라이드 메이커\SlideMaker-Setup.exe)
 ; 들어가는 것: 앱 본체(SlideMaker-win32-x64) + 코드 기록(.git, remote github) → 설치 후에도 켤 때마다 GitHub에서 업데이트
-; 관리자 권한 없이 내 계정에만 설치(%LOCALAPPDATA%\Programs\SlideMaker). git이 없으면 같이 설치하고, 마지막에 GitHub 로그인(비공개 저장소)
+; 관리자 권한 없이 내 계정에만 설치(%LOCALAPPDATA%\Programs\SlideMaker). git이 없으면 같이 설치하고, 마지막에 GitHub(공개 저장소, 로그인 필요 없음)에서 최신 버전
 #define AppName "슬라이드 메이커"
 #define Src ".."
 #define Exe "SlideMaker-win32-x64\SlideMaker.exe"
@@ -92,9 +92,9 @@ begin
     end;
   end;
   if git <> '' then begin
-    // 최신 코드 받기 (처음 한 번 GitHub 로그인 창이 뜰 수 있음)
-    Status('최신 버전을 받는 중... GitHub 로그인 창이 뜨면 로그인해 주세요');
-    if Exec(git, '-C "' + ExpandConstant('{app}') + '" fetch --quiet github', '', SW_HIDE, ewWaitUntilTerminated, rc) and (rc = 0) then
+    // 최신 코드 받기 (공개 저장소라 로그인 없음, 로그인 창은 띄우지 않음. 인터넷이 없으면 넘어가고 나중에 켤 때 받음)
+    Status('최신 버전을 받는 중...');
+    if Exec(git, '-c credential.interactive=never -C "' + ExpandConstant('{app}') + '" fetch --quiet github', '', SW_HIDE, ewWaitUntilTerminated, rc) and (rc = 0) then
       Exec(git, '-C "' + ExpandConstant('{app}') + '" merge --ff-only --quiet github/main', '', SW_HIDE, ewWaitUntilTerminated, rc);
   end;
 end;
