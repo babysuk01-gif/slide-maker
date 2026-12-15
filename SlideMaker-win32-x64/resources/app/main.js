@@ -408,6 +408,61 @@ ipcMain.handle('shared-settings-read', async () => { if (!sharedDir) return null
 ipcMain.handle('shared-settings-write', async (_e, text) => { if (!sharedDir) return false; await fsp.mkdir(sharedDir, { recursive: true }); await writeAtomic(path.join(sharedDir, 'settings.json'), text); return true; });
 ipcMain.handle('sync-info', () => ({ on: !!SYNC, dir: SYNC, work: workDir, host: HOST }));
 
+// 연결된 폴더 (2026-12-16 사용자: 드롭박스 폴더를 연결해서 그 안 파일을 골라 바로 쓰기)
+// 드롭박스 안 폴더 → 드롭박스 맨 위부터의 상대 경로로 설정\folders.json (두 컴퓨터가 같은 목록, 사용자 폴더 이름이 달라도 됨)
+// 드롭박스 밖 폴더 → 이 컴퓨터만 userData\folders.json
+const sharedFolders = () => sharedDir && path.join(sharedDir, 'folders.json');
+const localFolders = () => path.join(app.getPath('userData'), 'folders.json');
+const readJsonList = (f) => { try { const v = JSON.parse(fs.readFileSync(f, 'utf8')); return Array.isArray(v) ? v : null; } catch { return null; } };
+const writeJsonList = async (f, v) => { await fsp.mkdir(path.dirname(f), { recursive: true }); await writeAtomic(f, JSON.stringify(v, null, 1)); };
+const dbxRel = (p) => { if (!SYNC_BASE) return null; const r = path.relative(SYNC_BASE, path.resolve(p)); return r && !r.startsWith('..') && !path.isAbsolute(r) ? r.replace(/\\/g, '/') : null; };
+async function scanSlides(dir, depth = 0, out = [], base = dir) {
+  if (out.length >= 200) return out;
+  let ents = [];
+  try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch { return out; }
+  for (const e of ents) {
+    if (e.name.startsWith('.') || e.name.startsWith('~')) continue;
+    const f = path.join(dir, e.name);
+    if (e.isDirectory() && depth < 2) await scanSlides(f, depth + 1, out, base);
+    else if (e.isFile() && /\.slides$/i.test(e.name)) {
+      try { const st = await fsp.stat(f); out.push({ path: f, name: e.name.replace(/\.slides$/i, ''), sub: path.relative(base, dir).replace(/\\/g, '/'), mtime: st.mtimeMs }); } catch {}
+    }
+  }
+  return out;
+}
+async function folderList() {
+  let shared = sharedFolders() ? readJsonList(sharedFolders()) : null;
+  if (sharedFolders() && !shared) { shared = [dbxRel(workDir)].filter(Boolean); try { await writeJsonList(sharedFolders(), shared); } catch {} }   // 처음엔 "작업 파일" 하나
+  const items = [...(shared || []).map((rel) => ({ rel, path: path.join(SYNC_BASE, rel), shared: true })),
+    ...(readJsonList(localFolders()) || []).map((p) => ({ path: p, shared: false }))];
+  for (const it of items) {
+    it.name = path.basename(it.path);
+    it.missing = !fs.existsSync(it.path);
+    it.files = it.missing ? [] : (await scanSlides(it.path)).sort((a, b) => b.mtime - a.mtime);
+  }
+  return items;
+}
+ipcMain.handle('folders-list', () => folderList());
+ipcMain.handle('folder-add', async (e, testPath) => {
+  let p = HIDE ? testPath : null;
+  if (!p) {
+    const r = await dialog.showOpenDialog(winOf(e), { title: '연결할 폴더 고르기', defaultPath: SYNC_BASE || undefined, properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    p = r.filePaths[0];
+  }
+  const rel = dbxRel(p);
+  if (rel && sharedFolders()) { const L = readJsonList(sharedFolders()) || []; if (!L.includes(rel)) await writeJsonList(sharedFolders(), [...L, rel]); }
+  else { const L = readJsonList(localFolders()) || []; if (!L.some((x) => kkey(x) === kkey(p))) await writeJsonList(localFolders(), [...L, p]); }
+  return p;
+});
+ipcMain.handle('folder-remove', async (_e, p) => {
+  const rel = dbxRel(p);
+  if (rel && sharedFolders()) await writeJsonList(sharedFolders(), (readJsonList(sharedFolders()) || []).filter((x) => x !== rel));
+  await writeJsonList(localFolders(), (readJsonList(localFolders()) || []).filter((x) => kkey(x) !== kkey(p)));
+  return true;
+});
+ipcMain.handle('path-exists', (_e, p) => fs.existsSync(p));
+
 // 지금 어느 컴퓨터가 어떤 파일을 열고 있는지 (설정\열린 파일\<컴퓨터 이름>.json, 1분마다 "살아 있음" 표시)
 // 컴퓨터마다 자기 파일만 써서 드롭박스 충돌이 안 남. 경로는 드롭박스 맨 위부터의 상대 경로로 비교(사용자 폴더 이름이 달라도 같은 파일)
 const openDir = () => sharedDir && path.join(sharedDir, '열린 파일');

@@ -1878,7 +1878,10 @@ function pushSharedSettings(at = Date.now()) {
   window.api.sharedSettingsWrite?.(JSON.stringify({ at, textDefaults: DEF })).catch(() => {});
 }
 // 다른 창에 갔다 오면 템플릿·설정을 다시 읽음 (다른 컴퓨터에서 고쳤을 수 있음)
-addEventListener('focus', () => { if (syncInfo.on && !tplMode) { loadTemplates(); pullSharedSettings(); } });
+addEventListener('focus', () => {
+  if (syncInfo.on && !tplMode) { loadTemplates(); pullSharedSettings(); }
+  if (!$('backstage').classList.contains('hidden') && $('backstage').classList.contains('is-home')) renderFolders();   // 다른 컴퓨터가 만든 파일도 보이게
+});
 
 function recent() { try { return JSON.parse(localStorage.getItem('recent') || '[]'); } catch { return []; } }
 function addRecent(p) { localStorage.setItem('recent', JSON.stringify([p, ...recent().filter((x) => x !== p)].slice(0, 12))); }
@@ -2019,7 +2022,7 @@ function bsPage(page) {
   document.querySelectorAll('[data-bspage]').forEach((s) => s.classList.toggle('hidden', s.dataset.bspage !== page));
   $('backstage').classList.toggle('is-home', page === 'home');
   if (page === 'open') renderRecent();
-  if (page === 'home') renderHome();
+  if (page === 'home') { renderHome(); renderFolders(); }
 }
 // 시작 화면: 이어서 하기 · 최근 파일 · 새로 만들기
 function slideThumb(d, s, width) {
@@ -2083,6 +2086,98 @@ function renderHome() {
     });
   }
 }
+// ---------- 연결된 폴더 (2026-12-16 사용자: 드롭박스 폴더를 연결해서 그 안 파일을 골라 바로 쓰기) ----------
+// 드롭박스 안 폴더는 두 컴퓨터가 같은 목록(main: 설정\folders.json). 시작 화면과 파일 메뉴 → 연결된 폴더에서 파일을 눌러 열기, ＋ 새 파일
+const pad2 = (n) => String(n).padStart(2, '0');
+const whenShort = (ms) => { const d = new Date(ms), n = new Date(); return d.toDateString() === n.toDateString() ? `오늘 ${d.getHours()}:${pad2(d.getMinutes())}` : d.getFullYear() === n.getFullYear() ? `${d.getMonth() + 1}월 ${d.getDate()}일` : `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}`; };
+let folderCache = [];
+const openFolds = new Set();   // "모두 보기"로 펼친 폴더
+async function loadFolders() { folderCache = (await window.api.foldersList?.().catch(() => [])) || []; return folderCache; }
+function folderBtn(label, title, fn) { const b = document.createElement('button'); b.className = 'fold-btn'; b.textContent = label; b.title = title; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; }
+async function renderFolders() {
+  const box = $('homeFolders');
+  if (!box) return;
+  $('folderAddBtn').onclick = () => addFolder();
+  const L = await loadFolders();
+  box.innerHTML = '';
+  if (!L.length) box.innerHTML = '<p class="muted home-empty">드롭박스 폴더를 연결하면 그 안의 슬라이드 파일이 여기 보여요.</p>';
+  for (const f of L) {
+    const card = document.createElement('div');
+    card.className = 'fold-card' + (f.missing ? ' missing' : '');
+    const head = document.createElement('div');
+    head.className = 'fold-head';
+    head.innerHTML = `<div class="fold-title"><b>📁 ${esc(f.name)}</b><small>${esc(f.rel || f.path)} · ${f.shared ? '두 컴퓨터 같이' : '이 컴퓨터만'}</small></div>`;
+    head.append(folderBtn('＋ 새 파일', '이 폴더에 새 프레젠테이션 만들기', () => newFileIn(f.path)),
+      folderBtn('폴더 열기', '탐색기에서 열기', () => window.api.openPath(f.path)),
+      folderBtn('✕', '연결 끊기 (폴더와 파일은 그대로)', () => removeFolder(f)));
+    card.appendChild(head);
+    const list = document.createElement('div');
+    list.className = 'fold-list';
+    if (f.missing) list.innerHTML = '<p class="muted">폴더를 찾을 수 없어요. 드롭박스가 아직 안 내려왔거나 폴더를 옮겼을 수 있어요.</p>';
+    else if (!f.files.length) list.innerHTML = '<p class="muted">아직 슬라이드 파일이 없어요. ＋ 새 파일로 만들어 보세요.</p>';
+    const all = openFolds.has(f.path), shown = all ? f.files : f.files.slice(0, 8);
+    for (const x of shown) {
+      const b = document.createElement('button');
+      const cur = filePath && x.path.toLowerCase().replace(/\//g, '\\') === filePath.toLowerCase().replace(/\//g, '\\');
+      b.className = 'fold-file' + (cur ? ' cur' : '');
+      b.innerHTML = `<span class="ff-name">${esc(x.name)}</span>${x.sub ? `<span class="ff-sub">${esc(x.sub)}</span>` : ''}<span class="ff-when">${cur ? '지금 여는 중' : whenShort(x.mtime)}</span>`;
+      b.title = x.path;
+      b.onclick = () => (cur ? closeBackstage() : openRecent(x.path));
+      list.appendChild(b);
+    }
+    if (f.files.length > 8) {
+      const m = document.createElement('button');
+      m.className = 'fold-more';
+      m.textContent = all ? '접기' : `모두 보기 (${f.files.length}개)`;
+      m.onclick = () => { all ? openFolds.delete(f.path) : openFolds.add(f.path); renderFolders(); };
+      list.appendChild(m);
+    }
+    card.appendChild(list);
+    box.appendChild(card);
+  }
+}
+async function addFolder(testPath) {
+  const p = await window.api.folderAdd(testPath);
+  if (p) { toast(`"${p.split(/[\\/]/).pop()}" 폴더를 연결했어요`); renderFolders(); }
+  return p;
+}
+async function removeFolder(f) {
+  if (!confirm(`"${f.name}" 폴더 연결을 끊을까요?\n폴더와 파일은 그대로 있고, 목록에서만 빠져요.`)) return;
+  await window.api.folderRemove(f.path);
+  renderFolders();
+}
+// 연결된 폴더 안에 새 파일을 바로 만들어 열기 (저장 창 없이)
+async function newFileIn(dir, nameArg) {
+  const name = nameArg ?? (await askText('새 파일 이름', '새 프레젠테이션'));
+  const clean = (name || '').replace(/[\\/:*?"<>|]/g, '').trim();
+  if (!clean) return null;
+  const p = dir.replace(/[\\/]+$/, '') + '\\' + clean + '.slides';
+  if (await window.api.pathExists(p)) { toast('같은 이름의 파일이 이미 있어요'); return null; }
+  exitTemplateMode();
+  if (!(await confirmDiscard())) return null;
+  const d = newDocObj(doc.theme);
+  try { await window.api.fileSave({ path: p, text: JSON.stringify({ app: 'SlideMaker', v: 1, doc: d }), force: true }); }
+  catch (e) { alert('파일을 만들지 못했어요.\n' + cleanErr(e)); return null; }
+  loadDoc(d, p); addRecent(p);
+  toast(`"${clean}"을(를) 만들었어요`);
+  return p;
+}
+function folderMenuItems(q) {
+  q.appendChild(ptitle('불러오는 중…'));
+  loadFolders().then((L) => {
+    q.replaceChildren();
+    for (const f of L) {
+      q.appendChild(ptitle('📁 ' + f.name));
+      if (f.missing) q.appendChild(ptitle('  (폴더를 찾을 수 없어요)'));
+      f.files.slice(0, 10).forEach((x) => q.appendChild(mi(esc(x.name), () => openRecent(x.path))));
+      q.appendChild(mi('＋ 여기에 새 파일…', () => newFileIn(f.path)));
+      q.appendChild(hr());
+    }
+    q.appendChild(mi('＋ 폴더 연결…', () => addFolder()));
+    q.appendChild(mi('시작 화면에서 보기', () => openBackstage('home')));
+  });
+}
+
 function renderRecent() {
   const box = $('recentList');
   const list = recent();
@@ -2187,6 +2282,7 @@ function buildMenu(name, p) {
       add(mi('새 프레젠테이션', () => newDocument(doc.theme), { key: 'Ctrl+Shift+N' }),
         mi('테마 골라 새로 만들기…', () => openBackstage('new')),
         mi('열기…', openDoc, { key: 'Ctrl+O' }),
+        sub('연결된 폴더', folderMenuItems),
         sub('최근 파일', (q) => {
           const list = recent();
           if (!list.length) q.appendChild(ptitle('아직 없어요'));
@@ -2744,5 +2840,5 @@ window.SM = {
   exportPptx, exportPdf, buildPptx: () => buildPptx(doc, docName()),
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
   loadDoc, setView, setFocusMode, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
-  setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, newAlt, switchAlt, pasteImages, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
+  setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, addFolder, newFileIn, renderFolders, folders: () => folderCache, newAlt, switchAlt, pasteImages, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
 };
