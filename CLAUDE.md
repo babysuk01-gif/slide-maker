@@ -25,6 +25,7 @@
 - `renderer/`: index.html · style.css · update.js(업데이트 알림, 손대지 않아도 됨)
   - `app.js`: 편집기 전체(상태·실행 취소·선택/이동/크기/회전·글자 편집·메뉴·도구 모음 명령·템플릿 편집(tplMode)·슬라이드 쇼·파일). 시험용 `window.SM`.
   - 슬라이드 안(1안·2안·3안, 2026-12-15 사용자: 스크리브너처럼 페이지마다 여러 안): 지금 보는 안은 슬라이드 자체(elements·bg·layout·notes), 나머지는 `s.alts[i]`에 보관, `s.alts[s.altCur]`엔 이름만. 그래서 쇼·내보내기는 손댈 필요 없음. 슬라이드 위 탭(#altBar), 슬라이드 메뉴 → 안, Ctrl+Alt+N 새 안, Alt+←/→ 바꾸기. 안이 하나면 `alts` 없음.
+  - 분할 보기(2026-12-15 사용자: 두 창): 오른쪽 #splitPane은 보기 전용(renderSlide로 그림), `splitT={id,alt}`. [✎ 여기서 고치기]/더블클릭 = 두 창 맞바꾸기. Ctrl+\, 보기 메뉴, 도구 모음 버튼, 안 탭·슬라이드 목록 우클릭. 너비 localStorage `splitW`, 켜짐 `splitOn`.
   - `render.js`: 슬라이드 그리기(편집·미리 보기·쇼·PDF 공용), 테마·도형 모양.
   - `export.js`: pptx 만들기(pptxgenjs) · PDF 인쇄 화면.
   - `vendor/pptxgen.bundle.js`: pptxgenjs 브라우저용 파일(node_modules에서 복사해 git에 넣음).
