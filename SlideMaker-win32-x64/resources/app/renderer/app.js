@@ -245,7 +245,7 @@ let thumbTimer = null;
 const thumbWidth = () => (view === 'sorter' ? 250 : 160);
 function makeThumb(s, i) {
   const t = document.createElement('div');
-  t.className = 'thumb' + (i === cur ? ' cur' : '') + (s.hidden ? ' hidden-slide' : '');
+  t.className = 'thumb' + (i === cur ? ' cur' : '') + (s.hidden ? ' hidden-slide' : '') + (splitOn && !tplMode && splitT?.id === s.id ? ' split-other' : '');
   t.dataset.i = i; t.draggable = true;
   t.innerHTML = tplMode ? `<div class="tnum tname">${esc(s.name || '템플릿')}</div>` : `<div class="tnum">${i + 1}${s.hidden ? '<span class="hid">숨김</span>' : ''}</div>`;
   const f = document.createElement('div');
@@ -953,7 +953,7 @@ function altMenu(x, y, i) {
   const s = S(), n = altList(s).length;
   openPopup(null, (p) => {
     if (i !== altCurOf(s)) p.appendChild(mi('이 안 보기', () => switchAlt(i)));
-    p.appendChild(mi('오른쪽 창에서 보기 (분할 보기)', () => splitShow(s.id, i)));
+    p.appendChild(mi('다른 창에 띄우기 (분할 보기)', () => splitShow(s.id, i), { disabled: splitOn && splitT?.id === s.id && splitT?.alt === i }));
     p.appendChild(mi('이름 바꾸기…', () => renameAlt(i)));
     p.appendChild(mi('왼쪽으로 옮기기', () => moveAlt(i, -1), { disabled: i === 0 }));
     p.appendChild(mi('오른쪽으로 옮기기', () => moveAlt(i, 1), { disabled: i >= n - 1 }));
@@ -1001,13 +1001,14 @@ function renderAltBar() {
   bar.appendChild(add);
 }
 // ---------- 분할 보기 (두 창) ----------
-// 오른쪽 창에 다른 슬라이드나 같은 슬라이드의 다른 안을 띄워 놓고 보면서 왼쪽에서 고침 (스크리브너 분할 보기 느낌).
-// 오른쪽은 보기 전용, [✎ 여기서 고치기]나 더블클릭이면 두 창을 맞바꿔서 고침.
-let splitOn = false, splitT = null;   // splitT = { id: 슬라이드 id, alt: 안 번호 }
+// 두 창 모두 고칠 수 있음 (2026-12-15 사용자): 눌러 둔 창이 "고치는 창"이 되고, 왼쪽 슬라이드 목록에서 고른 슬라이드는 그 창에 들어감.
+// 속: 편집기는 하나(.center)뿐이고, 다른 창(#splitPane)은 그 자리의 슬라이드를 그림으로 보여 줌.
+// 다른 창을 누르면 편집기가 그쪽 자리로 옮겨 가고(왼/오 순서를 바꿈) 그 슬라이드를 엶 → 창마다 내용은 제자리에 그대로.
+let splitOn = false, splitT = null, splitAct = 'L';   // splitT = 다른 창 { id: 슬라이드 id, alt: 안 번호 }, splitAct = 편집기가 왼쪽(L)/오른쪽(R)
 function splitResolve() {
   if (!splitT) return null;
   let i = doc.slides.findIndex((x) => x.id === splitT.id);
-  if (i < 0) { i = clamp(splitT.i ?? 0, 0, doc.slides.length - 1); splitT = { id: doc.slides[i].id, alt: 0 }; }
+  if (i < 0) { i = clamp(splitT.i ?? 0, 0, doc.slides.length - 1); splitT = { id: doc.slides[i].id, alt: altCurOf(doc.slides[i]) }; }
   const s = doc.slides[i], alt = clamp(splitT.alt || 0, 0, altList(s).length - 1);
   splitT.i = i; splitT.alt = alt;
   const view = alt === altCurOf(s) ? s : { ...s, ...Object.fromEntries(ALT_KEYS.map((k) => [k, s.alts[alt][k] ?? (k === 'elements' ? [] : k === 'notes' ? '' : null)])) };
@@ -1019,6 +1020,13 @@ function splitDefault() {
   const o = doc.slides[cur > 0 ? cur - 1 : Math.min(cur + 1, doc.slides.length - 1)];
   return { id: o.id, alt: altCurOf(o) };
 }
+function applySplitLayout() {
+  const ws = $('workspace');
+  ws.classList.toggle('split', splitOn);
+  ws.classList.toggle('split-r', splitOn && splitAct === 'R');
+  const w = +localStorage.getItem('splitW');
+  ws.style.setProperty('--splitW', w ? w + 'px' : '42%');
+}
 function setSplit(on, target) {
   if (tplMode && on) { toast('템플릿 편집 중에는 분할 보기를 쓸 수 없어요'); return; }
   splitOn = on;
@@ -1026,81 +1034,75 @@ function setSplit(on, target) {
   localStorage.setItem('splitOn', on ? '1' : '');
   $('splitPane').classList.toggle('hidden', !on);
   $('splitGrip').classList.toggle('hidden', !on);
-  $('workspace').classList.toggle('split', on);
+  applySplitLayout();
   closePopup();
   if (on && view !== 'normal') setView('normal');
-  renderSplit(); updateRibbon();
+  renderThumbs(); renderSplit(); updateRibbon();
   requestAnimationFrame(() => { applyZoom(); drawSelection(); });
 }
-function splitShow(id, alt) { setSplit(true, { id, alt }); }
+function splitShow(id, alt) { setSplit(true, { id, alt }); }   // 이 슬라이드(안)를 다른 창에 띄우기
+// 다른 창을 눌렀을 때: 그 창이 고치는 창이 됨
+function splitActivate() {
+  const r = splitResolve(); if (!r) return;
+  if (editing) finishEdit(true);
+  closePopup();
+  const back = { id: S().id, alt: altCurOf(S()) };
+  cur = r.i; sel = []; setInsertMode(null);
+  const s = S();
+  if (s.alts && r.alt !== altCurOf(s)) { stashAlt(s); loadAlt(s, r.alt); markDirty(); }
+  splitT = back; splitAct = splitAct === 'L' ? 'R' : 'L';
+  focusArea = 'stage';
+  applySplitLayout();
+  renderAll();
+  requestAnimationFrame(() => { applyZoom(); drawSelection(); });
+}
 const slideLabel = (s, i) => {
   const t = (s.elements || []).find((e) => e.role === 'title' && !isEmptyHtml(e.html)) || (s.elements || []).find((e) => e.html && !isEmptyHtml(e.html));
   const tx = t ? t.html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim() : '';
-  return `${i + 1}. ${tx ? (tx.length > 18 ? tx.slice(0, 18) + '…' : tx) : '(제목 없음)'}`;
+  return `${i + 1}. ${tx ? (tx.length > 22 ? tx.slice(0, 22) + '…' : tx) : '(제목 없음)'}`;
 };
-function splitEditHere() {
-  const r = splitResolve(); if (!r) return;
-  const back = { id: S().id, alt: altCurOf(S()) };
-  if (r.i === cur && r.alt === altCurOf(S())) return;
-  if (r.i !== cur) goSlide(r.i);
-  if (r.alt !== altCurOf(S())) switchAlt(r.alt);
-  splitT = back; renderSplit();
-}
 function renderSplit() {
-  const pane = $('splitPane'); if (!pane || !splitOn || tplMode) return;
+  if (!splitOn || tplMode || !$('splitPane')) return;
   const r = splitResolve(); if (!r) return;
   const head = $('splitHead'), body = $('splitBody'), notes = $('splitNotes');
-  // 머리: 슬라이드 고르기 + 안 탭 + 버튼
-  const sel_ = document.createElement('select');
-  sel_.title = '오른쪽 창에 띄울 슬라이드';
-  doc.slides.forEach((s, i) => { const o = document.createElement('option'); o.value = s.id; o.textContent = slideLabel(s, i) + (i === cur ? ' (왼쪽)' : ''); sel_.appendChild(o); });
-  sel_.value = r.s.id;
-  sel_.onchange = () => { const s = doc.slides.find((x) => x.id === sel_.value); splitT = { id: s.id, alt: altCurOf(s) }; renderSplit(); };
-  const tabs = document.createElement('div'); tabs.className = 'sp-tabs';
-  if (altList(r.s).length > 1) altList(r.s).forEach((a, i) => {
-    const b = document.createElement('button');
-    const editingThis = r.i === cur && i === altCurOf(r.s);
-    b.className = 'sp-tab' + (i === r.alt ? ' on' : '') + (editingThis ? ' editing' : '');
-    b.textContent = a.name; b.title = editingThis ? '왼쪽에서 고치고 있는 안' : '이 안 보기';
-    b.onclick = () => { splitT = { id: r.s.id, alt: i }; renderSplit(); };
-    tabs.appendChild(b);
-  });
-  const same = r.i === cur && r.alt === altCurOf(S());
-  const ed = document.createElement('button'); ed.className = 'sp-btn sp-edit'; ed.textContent = '✎ 여기서 고치기';
-  ed.title = '두 창을 맞바꿔서 이걸 왼쪽에서 고쳐요 (더블클릭해도 돼요)'; ed.disabled = same; ed.onclick = splitEditHere;
-  const x = document.createElement('button'); x.className = 'sp-btn'; x.textContent = '✕'; x.title = '분할 보기 닫기 (Ctrl+\\)'; x.onclick = () => setSplit(false);
+  const nAlt = altList(r.s).length, same = r.i === cur && r.alt === altCurOf(S());
+  const t = document.createElement('span'); t.className = 'sp-title';
+  t.textContent = slideLabel(r.view, r.i) + (nAlt > 1 ? ` · ${altList(r.s)[r.alt].name}` : '');
+  const h = document.createElement('span'); h.className = 'sp-hint'; h.textContent = same ? '고치는 창과 같은 화면' : '누르면 여기서 고쳐요';
   const g = document.createElement('span'); g.className = 'grow';
-  head.replaceChildren(sel_, tabs, g, ed, x);
-  // 몸: 창 너비에 맞춰 슬라이드 그리기
-  const w = Math.max(120, body.clientWidth - 32), sc = w / doc.w;
+  const x = document.createElement('button'); x.className = 'sp-btn sp-x'; x.textContent = '✕'; x.title = '분할 보기 닫기 (Ctrl+\\)'; x.onclick = () => setSplit(false);
+  head.replaceChildren(t, h, g, x);
+  // 창 크기에 맞춰 슬라이드 그리기 (고치는 창과 비슷한 자리·크기)
+  const bw = body.clientWidth - 60, bh = body.clientHeight - 86;
+  const w = Math.max(120, Math.min(bw, bh * doc.w / doc.h)), sc = w / doc.w;
   const f = document.createElement('div'); f.className = 'sp-frame' + (same ? ' same' : '');
   f.style.width = w + 'px'; f.style.height = doc.h * sc + 'px';
   const rd = renderSlide(doc, r.view, { index: r.i });
   rd.style.transform = `scale(${sc})`; f.appendChild(rd);
-  f.title = same ? '왼쪽에서 고치고 있는 것과 같은 화면이에요' : '더블클릭: 이걸 왼쪽에서 고치기';
-  f.ondblclick = splitEditHere;
-  const cap = document.createElement('div'); cap.className = 'sp-cap';
-  cap.textContent = `슬라이드 ${r.i + 1}` + (altList(r.s).length > 1 ? ` · ${altList(r.s)[r.alt].name}` : '') + (same ? ' · 왼쪽과 같은 화면' : '');
-  body.replaceChildren(f, cap);
+  body.replaceChildren(f);
   notes.textContent = r.view.notes || '';
   notes.classList.toggle('hidden', !r.view.notes);
 }
 function setupSplit() {
   const grip = $('splitGrip'), pane = $('splitPane');
-  const saved = +localStorage.getItem('splitW');
-  if (saved) pane.style.width = saved + 'px';
   grip.addEventListener('mousedown', (e) => {
     e.preventDefault();
     const ws = $('workspace').getBoundingClientRect(), th = $('thumbs').getBoundingClientRect();
     grip.classList.add('drag');
-    drag((ev) => {
-      const w = clamp(ws.right - ev.clientX, 260, ws.right - th.right - 340);
-      pane.style.width = w + 'px';
+    drag((ev) => {   // 오른쪽 창 너비
+      const w = Math.round(clamp(ws.right - ev.clientX, 280, ws.right - th.right - 340));
+      localStorage.setItem('splitW', w); applySplitLayout();
       renderSplit(); applyZoom(); drawSelection();
-    }, () => { grip.classList.remove('drag'); localStorage.setItem('splitW', parseInt(pane.style.width)); });
+    }, () => grip.classList.remove('drag'));
   });
-  grip.addEventListener('dblclick', () => { pane.style.width = ''; localStorage.removeItem('splitW'); renderSplit(); applyZoom(); drawSelection(); });
+  grip.addEventListener('dblclick', () => { localStorage.removeItem('splitW'); applySplitLayout(); renderSplit(); applyZoom(); drawSelection(); });
+  pane.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target.closest('.sp-x')) return;
+    e.preventDefault(); splitActivate();
+  });
+  pane.addEventListener('contextmenu', (e) => e.preventDefault());
   new ResizeObserver(() => { if (splitOn) renderSplit(); }).observe($('splitBody'));
+  applySplitLayout();
   if (localStorage.getItem('splitOn')) setSplit(true);
 }
 function moveSlide(from, to) {
@@ -1438,7 +1440,7 @@ function slideMenu(x, y) {
     p.appendChild(mi('붙여넣기', paste));
     p.appendChild(hr());
     p.appendChild(mi(S().hidden ? '슬라이드 숨기기 취소' : '슬라이드 숨기기', toggleHidden));
-    p.appendChild(mi('오른쪽 창에서 보기 (분할 보기)', () => splitShow(S().id, altCurOf(S()))));
+    p.appendChild(mi('다른 창에 띄우기 (분할 보기)', () => splitShow(S().id, altCurOf(S()))));
     p.appendChild(sub('레이아웃 바꾸기', (q) => layoutGrid(q, applyLayout)));
   }, { x, y });
 }

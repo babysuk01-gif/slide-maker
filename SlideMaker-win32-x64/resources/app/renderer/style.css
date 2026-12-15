@@ -332,7 +332,7 @@ body.focus-mode .alt-bar .alt-add { color: rgba(255,255,255,.5); }
 .split-grip { width: 6px; flex: none; cursor: col-resize; margin: 0 1px 0 -6px; position: relative; z-index: 3; }
 .split-grip::after { content: ""; position: absolute; left: 2px; top: 40%; height: 46px; width: 2px; border-radius: 2px; background: var(--line-2); }
 .split-grip:hover::after, .split-grip.drag::after { background: var(--accent); top: 0; height: 100%; }
-.split-pane { width: 42%; min-width: 260px; max-width: 55%; flex: none; display: flex; flex-direction: column; background: var(--work); border-radius: 6px 6px 0 0; margin-right: 8px; min-height: 0; }
+.split-pane { width: var(--splitW, 42%); min-width: 260px; max-width: 55%; flex: none; cursor: pointer; display: flex; flex-direction: column; background: var(--work); border-radius: 6px 6px 0 0; margin-right: 8px; min-height: 0; }
 .sp-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line-2); flex-wrap: wrap; }
 .sp-head select { height: 26px; max-width: 220px; border: 1px solid var(--line-2); border-radius: 4px; background: #fff; font: 12px "Malgun Gothic", sans-serif; padding: 0 4px; }
 .sp-head .grow { flex: 1; }
@@ -343,10 +343,25 @@ body.focus-mode .alt-bar .alt-add { color: rgba(255,255,255,.5); }
 .sp-tab.editing::after { content: " ✎"; font-size: 10px; }
 .sp-btn.sp-edit { color: var(--accent); font-weight: 700; border-color: var(--accent); background: #fff; }
 .sp-btn:disabled { opacity: .45; cursor: default; }
-.sp-body { flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; align-items: center; justify-content: safe center; min-height: 0; }
+.sp-body { flex: 1; overflow: hidden; padding: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; }
 .sp-frame { position: relative; flex: none; overflow: hidden; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.12); cursor: zoom-in; }
 .sp-frame.same { cursor: default; }
 .sp-frame .slide-render { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
 .sp-cap { margin-top: 8px; font-size: 11.5px; color: var(--muted); }
 .sp-notes { max-height: 30%; overflow: auto; flex: none; border-top: 1px solid var(--line-2); background: #fff; padding: 8px 12px; font-size: 12.5px; white-space: pre-wrap; color: #444; user-select: text; }
 .workspace.sorter .split-pane, .workspace.sorter .split-grip, body.tpl-mode .split-pane, body.tpl-mode .split-grip, body.focus-mode .split-pane, body.focus-mode .split-grip { display: none !important; }
+
+/* 분할 보기: 두 창 모두 고치기 — 편집기가 오른쪽 자리로 갈 때 순서 바꿈 */
+.workspace.split-r .center { order: 3; flex: none; width: var(--splitW, 42%); max-width: 55%; min-width: 340px; }
+.workspace.split-r .split-grip { order: 2; }
+.workspace.split-r .split-pane { order: 1; flex: 1; width: auto; max-width: none; min-width: 0; }
+.workspace.split-r .split-pane, .workspace.split-r .stage-wrap { margin-right: 8px; }
+.workspace.split .stage-wrap { box-shadow: inset 0 0 0 2px var(--accent-soft); }
+.sp-head { min-height: 38px; flex-wrap: nowrap; }
+.sp-title { font-size: 12px; font-weight: 700; color: #555; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sp-hint { font-size: 11px; color: var(--muted); white-space: nowrap; opacity: 0; transition: opacity .15s; }
+.split-pane:hover .sp-hint { opacity: 1; }
+.split-pane:hover .sp-frame:not(.same) { box-shadow: 0 0 0 2px var(--accent), 0 2px 12px rgba(0,0,0,.12); }
+.sp-frame { cursor: pointer; }
+.thumb.split-other .frame { border: 2px dashed var(--accent); box-shadow: none; }
+.thumb.cur.split-other .frame { border-style: solid; }
