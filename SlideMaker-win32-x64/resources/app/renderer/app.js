@@ -157,7 +157,7 @@ function change(fn) { if (editing) syncEdit(); pushUndo(); fn(); markDirty(); re
 function markDirty() { dirty = true; changeNo++; updateTitle(); scheduleAutosave(); }
 
 // ---------- 그리기 ----------
-function renderAll() { renderStage(); renderThumbs(); renderAltBar(); renderSplit(); updateRibbon(); updateStatus(); }
+function renderAll() { renderStage(); renderThumbs(); renderAltBar(); renderSplit(); renderTrash(); updateRibbon(); updateStatus(); }
 
 function renderStage() {
   const s = S();
@@ -840,7 +840,15 @@ function arrange(op) {
 
 function deleteSel() {
   if (!sel.length) return;
-  change(() => { S().elements = S().elements.filter((e) => !sel.includes(e.id)); sel = []; });
+  const els = selEls();
+  // 빈 글 상자만 지울 땐 휴지통에 안 넣음 (쓸데없이 쌓이지 않게)
+  const worth = els.some((e) => !(e.type === 'text' && isEmptyHtml(e.html)));
+  let trashed = false;
+  change(() => {
+    if (worth) trashed = toTrash({ kind: 'els', slideId: S().id, slideNo: cur + 1, altName: altList(S()).length > 1 ? altList(S())[altCurOf(S())].name : '', bg: S().bg ?? null, els });
+    S().elements = S().elements.filter((e) => !sel.includes(e.id)); sel = [];
+  });
+  if (trashed) trashToast();
 }
 function duplicateSel() {
   if (editing) finishEdit();
@@ -882,7 +890,118 @@ function dupSlide() {
 function deleteSlide() {
   if (editing) finishEdit(true);
   if (doc.slides.length === 1) { toast('슬라이드가 한 장일 때는 지울 수 없어요'); return; }
-  change(() => { doc.slides.splice(cur, 1); cur = Math.min(cur, doc.slides.length - 1); sel = []; });
+  let trashed = false;
+  change(() => { trashed = toTrash({ kind: 'slide', index: cur, slide: S() }); doc.slides.splice(cur, 1); cur = Math.min(cur, doc.slides.length - 1); sel = []; });
+  if (trashed) trashToast();
+}
+// ---------- 휴지통 (2026-12-15 사용자: Delete로 지운 것을 실수였을 때 되살리기) ----------
+// 지운 개체·슬라이드·안을 doc.trash에 넣어 둠 → 파일 안에 같이 저장, 최근 TRASH_MAX개. Ctrl+Z와 따로 언제든 되살리기.
+const TRASH_MAX = 40;
+function toTrash(item) {   // change() 안에서 부름
+  if (tplMode) return false;
+  doc.trash = doc.trash || [];
+  doc.trash.unshift({ id: uid(), when: Date.now(), ...clone(item) });
+  if (doc.trash.length > TRASH_MAX) doc.trash.length = TRASH_MAX;
+  return true;
+}
+const trashToast = () => toast('휴지통에 넣었어요', '휴지통 열기', openTrash);
+function trashLabel(t) {
+  if (t.kind === 'slide') return `슬라이드 ${t.index + 1} (한 장 통째로)`;
+  if (t.kind === 'alt') return `슬라이드 ${t.slideNo}의 "${t.alt.name}"`;
+  const n = t.els.length, k = n === 1 ? ({ text: '글 상자', image: '그림', shape: '도형', table: '표' }[t.els[0].type] || '개체') : `개체 ${n}개`;
+  return `슬라이드 ${t.slideNo}${t.altName ? ' · ' + t.altName : ''}의 ${k}`;
+}
+function trashWhen(ms) {
+  const d = (Date.now() - ms) / 60000;
+  if (d < 1) return '방금';
+  if (d < 60) return Math.floor(d) + '분 전';
+  const t = new Date(ms), now = new Date();
+  const hm = `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}`;
+  return t.toDateString() === now.toDateString() ? '오늘 ' + hm : `${t.getMonth() + 1}월 ${t.getDate()}일 ${hm}`;
+}
+function trashPreview(t) {
+  if (t.kind === 'slide') return t.slide;
+  if (t.kind === 'alt') return { bg: null, ...t.alt, elements: t.alt.elements || [] };
+  const s = doc.slides.find((x) => x.id === t.slideId);
+  return { bg: t.bg ?? s?.bg ?? null, elements: t.els };
+}
+function restoreTrash(id) {
+  const t = doc.trash?.find((x) => x.id === id); if (!t) return;
+  if (editing) finishEdit(true);
+  change(() => {
+    doc.trash = doc.trash.filter((x) => x.id !== id);
+    if (t.kind === 'slide') {
+      const sl = t.slide; if (doc.slides.some((x) => x.id === sl.id)) sl.id = uid();
+      const i = clamp(t.index, 0, doc.slides.length); doc.slides.splice(i, 0, sl); cur = i; sel = [];
+    } else if (t.kind === 'els') {
+      const i = doc.slides.findIndex((x) => x.id === t.slideId); if (i >= 0) cur = i;
+      const ids = new Set(S().elements.map((e) => e.id));
+      const els = t.els.map((e) => (ids.has(e.id) ? { ...e, id: uid() } : e));
+      S().elements.push(...els); sel = els.map((e) => e.id);
+    } else if (t.kind === 'alt') {
+      const i = doc.slides.findIndex((x) => x.id === t.slideId);
+      if (i < 0) {   // 그 슬라이드도 없어졌으면 새 슬라이드로
+        const sl = makeSlide(doc, t.alt.layout || undefined);
+        Object.assign(sl, { elements: t.alt.elements || [], bg: t.alt.bg ?? null, notes: t.alt.notes || '' });
+        doc.slides.splice(cur + 1, 0, sl); cur++;
+      } else {
+        cur = i; const sl = S(); ensureAlts(sl); stashAlt(sl);
+        const a = clone(t.alt); if (sl.alts.some((x) => x.name === a.name)) a.name += ' (되살림)';
+        sl.alts.push(a); loadAlt(sl, sl.alts.length - 1);
+      }
+      sel = [];
+    }
+  });
+  renderTrash();
+  toast(`되살렸어요: ${trashLabel(t)}`);
+}
+function purgeTrash(id) {
+  const t = doc.trash?.find((x) => x.id === id); if (!t) return;
+  if (!confirm(`"${trashLabel(t)}"을(를) 영구히 지울까요?\n휴지통에서도 사라져요.`)) return;
+  change(() => { doc.trash = doc.trash.filter((x) => x.id !== id); });
+  renderTrash();
+}
+function emptyTrash() {
+  if (!doc.trash?.length) return;
+  if (!confirm(`휴지통의 ${doc.trash.length}개를 모두 영구히 지울까요?\n다시 되살릴 수 없어요.`)) return;
+  change(() => { doc.trash = []; });
+  renderTrash();
+}
+function openTrash() {
+  if (tplMode) { toast('템플릿 편집 중에는 휴지통을 쓸 수 없어요'); return; }
+  closePopup(); hideToast();
+  let back = $('trashDlg');
+  if (!back) {
+    back = document.createElement('div'); back.id = 'trashDlg'; back.className = 'dlg-back';
+    back.innerHTML = `<div class="dlg trash-dlg"><div class="trash-head"><b>🗑 휴지통</b><span class="muted">지운 개체·슬라이드·안이 여기 보관돼요 · 이 파일 안에 최근 ${TRASH_MAX}개까지</span></div>
+      <div class="trash-list" id="trashList"></div>
+      <div class="dlg-btns"><button id="trashEmpty" class="trash-empty">휴지통 비우기</button><span class="grow"></span><button id="trashClose" class="primary">닫기</button></div></div>`;
+    document.body.appendChild(back);
+    back.addEventListener('mousedown', (e) => { if (e.target === back) closeTrash(); });
+    $('trashClose').onclick = closeTrash; $('trashEmpty').onclick = emptyTrash;
+  }
+  back.classList.remove('hidden');
+  renderTrash();
+}
+function closeTrash() { $('trashDlg')?.classList.add('hidden'); }
+const trashOpen = () => $('trashDlg') && !$('trashDlg').classList.contains('hidden');
+function renderTrash() {
+  if (!trashOpen()) return;
+  const list = $('trashList'), T = doc.trash || [];
+  $('trashEmpty').disabled = !T.length;
+  if (!T.length) { list.innerHTML = '<div class="trash-none">휴지통이 비어 있어요</div>'; return; }
+  list.replaceChildren(...T.map((t) => {
+    const row = document.createElement('div'); row.className = 'trash-row';
+    const f = document.createElement('div'); f.className = 'trash-thumb';
+    const tw = 112, sc = tw / doc.w; f.style.width = tw + 'px'; f.style.height = doc.h * sc + 'px';
+    try { const r = renderSlide(doc, trashPreview(t), { index: 0 }); r.style.transform = `scale(${sc})`; f.appendChild(r); } catch {}
+    const tx = document.createElement('div'); tx.className = 'trash-tx';
+    tx.innerHTML = `<b>${esc(trashLabel(t))}</b><small>${esc(trashWhen(t.when))} 지움</small>`;
+    const ok = document.createElement('button'); ok.className = 'primary'; ok.textContent = '되살리기'; ok.onclick = () => restoreTrash(t.id);
+    const del = document.createElement('button'); del.className = 'trash-del'; del.textContent = '영구 삭제'; del.onclick = () => purgeTrash(t.id);
+    row.append(f, tx, ok, del);
+    return row;
+  }));
 }
 // ---------- 슬라이드 안(1안·2안·3안) ----------
 // 한 장 안에 여러 안을 써 두고 바꿔 가며 다듬기 (스크리브너의 문서 안 문서 느낌).
@@ -933,16 +1052,17 @@ async function deleteAlt(i = altCurOf(S())) {
   if (editing) finishEdit(true);
   const s = S();
   if (!s.alts || s.alts.length < 2) { toast('안이 하나뿐이라 지울 수 없어요'); return; }
-  const name = s.alts[i].name;
-  if (!confirm(`"${name}"을 지울까요?\n(실수였다면 Ctrl+Z로 되돌릴 수 있어요)`)) return;
   change(() => {
     const c = s.altCur;
+    const gone = i === c ? { name: s.alts[i].name, ...Object.fromEntries(ALT_KEYS.map((k) => [k, s[k] ?? null])) } : s.alts[i];
+    toTrash({ kind: 'alt', slideId: s.id, slideNo: cur + 1, alt: gone });
     if (i === c) { const to = i > 0 ? i - 1 : 1; loadAlt(s, to); }
     s.alts.splice(i, 1);
     s.altCur = s.alts.findIndex((a) => !a.elements);
     if (s.alts.length === 1) { delete s.alts; delete s.altCur; }
     sel = [];
   });
+  trashToast();
 }
 function moveAlt(i, d) {
   const s = S(); if (!s.alts) return;
@@ -961,7 +1081,7 @@ function altMenu(x, y, i) {
     p.appendChild(mi('새 안 (지금 안 복사)', () => newAlt(true)));
     p.appendChild(mi('새 안 (빈 슬라이드)', () => newAlt(false)));
     p.appendChild(hr());
-    p.appendChild(mi('이 안 지우기…', () => deleteAlt(i), { disabled: n < 2 }));
+    p.appendChild(mi('이 안 지우기 (휴지통으로)', () => deleteAlt(i), { disabled: n < 2 }));
   }, { x, y });
 }
 function altItems(p) {
@@ -971,7 +1091,7 @@ function altItems(p) {
   p.appendChild(mi('새 안 (지금 안 복사)', () => newAlt(true), { key: 'Ctrl+Alt+N' }));
   p.appendChild(mi('새 안 (빈 슬라이드)', () => newAlt(false)));
   p.appendChild(mi('이 안 이름 바꾸기…', () => renameAlt()));
-  p.appendChild(mi('이 안 지우기…', () => deleteAlt(), { disabled: L.length < 2 }));
+  p.appendChild(mi('이 안 지우기 (휴지통으로)', () => deleteAlt(), { disabled: L.length < 2 }));
   p.appendChild(hr());
   p.appendChild(mi('이전 안', () => switchAlt(c - 1), { key: 'Alt+←', disabled: c === 0 }));
   p.appendChild(mi('다음 안', () => switchAlt(c + 1), { key: 'Alt+→', disabled: c >= L.length - 1 }));
@@ -1442,6 +1562,7 @@ function slideMenu(x, y) {
     p.appendChild(mi('붙여넣기', paste));
     p.appendChild(hr());
     p.appendChild(mi(S().hidden ? '슬라이드 숨기기 취소' : '슬라이드 숨기기', toggleHidden));
+    p.appendChild(mi(`휴지통…${doc.trash?.length ? ` (${doc.trash.length})` : ''}`, openTrash));
     p.appendChild(mi('다른 창에 띄우기 (분할 보기)', () => splitShow(S().id, altCurOf(S()))));
     p.appendChild(sub('레이아웃 바꾸기', (q) => layoutGrid(q, applyLayout)));
   }, { x, y });
@@ -1661,13 +1782,44 @@ function loadDoc(d, path) {
   undoStack = []; redoStack = []; zoomMode = 'fit';
   closeBackstage(); renderAll(); updateTitle(); autosaveNow();
 }
-function loadFileText(r) {
-  try {
-    const o = JSON.parse(r.text);
-    if (!o.doc || !Array.isArray(o.doc.slides) || !o.doc.slides.length) throw new Error('형식이 달라요');
-    loadDoc(o.doc, r.path);
-    addRecent(r.path);
-  } catch (e) { alert('이 파일은 열 수 없어요. (' + e.message + ')'); }
+const parseDocText = (t) => { try { const o = JSON.parse(t); return o?.doc && Array.isArray(o.doc.slides) && o.doc.slides.length ? o.doc : null; } catch { return null; } };
+const fmtWhen = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+// 파일 열기. 깨진 파일이면(저장 중 전기가 나간 경우 등) 가장 최근 예비본으로 되살릴지 물어봄 (2026-12-15)
+async function loadFileText(r) {
+  const d = parseDocText(r.text);
+  if (d) { loadDoc(d, r.path); addRecent(r.path); return; }
+  const name = r.path.split(/[\\/]/).pop();
+  const empty = !r.text || /^\0+$/.test(r.text.slice(0, 200));
+  if (!/\.slides$/i.test(r.path) && !empty) { alert(`"${name}"은(는) 슬라이드 메이커 파일이 아니라서 열 수 없어요.`); return; }
+  const why = empty ? '파일 속이 비어 있어요. 저장하던 순간 전기가 나가거나 컴퓨터가 꺼지면 이렇게 돼요.' : '파일 내용이 깨져 있어요.';
+  const bs = r.backups || [];
+  if (!bs.length) { alert(`"${name}"을(를) 열 수 없어요.\n${why}\n\n이 파일의 예비본이 없어요.\nOneDrive에 있는 파일이면 파일을 우클릭 → "버전 기록"에서 예전 버전을 찾을 수 있어요.`); return; }
+  if (!confirm(`"${name}"을(를) 열 수 없어요.\n${why}\n\n가장 최근 예비본(${fmtWhen(bs[0].when)})으로 되살릴까요?\n되살린 내용은 원래 파일 자리에 다시 저장돼요.\n(다른 시간의 예비본은 파일 메뉴 → 예비본에서 고를 수 있어요)`)) return;
+  const bd = parseDocText(await window.api.backupRead(bs[0].file));
+  if (!bd) { alert('예비본도 읽지 못했어요. 예비본 폴더에서 다른 시간 것을 찾아 보세요.'); window.api.backupFolder(r.path); return; }
+  loadDoc(bd, r.path); addRecent(r.path);
+  markDirty(); autosaveNow();
+  toast(`예비본(${fmtWhen(bs[0].when)})으로 되살렸어요`);
+}
+// 파일 메뉴 → 예비본: 지금 파일의 예전 내용으로 되돌리기 (Ctrl+Z로 다시 지금 내용으로)
+async function restoreBackup(b) {
+  if (!confirm(`지금 내용을 ${fmtWhen(b.when)} 예비본으로 바꿀까요?\n마음에 안 들면 Ctrl+Z로 지금 내용으로 돌아와요.`)) return;
+  const bd = parseDocText(await window.api.backupRead(b.file));
+  if (!bd) { toast('이 예비본은 읽을 수 없어요'); return; }
+  if (editing) finishEdit(true);
+  change(() => { doc = bd; cur = clamp(cur, 0, doc.slides.length - 1); sel = []; });
+  toast(`${fmtWhen(b.when)} 예비본으로 바꿨어요 (Ctrl+Z로 되돌리기)`);
+}
+function backupItems(q) {
+  if (!filePath) { q.appendChild(ptitle('파일로 저장하면 그때부터 생겨요')); return; }
+  q.appendChild(ptitle('불러오는 중…'));
+  window.api.backupList(filePath).then((L) => {
+    q.replaceChildren(ptitle('5분마다 예전 내용을 하나씩 남겨요'));
+    if (!L.length) q.appendChild(ptitle('아직 예비본이 없어요'));
+    L.slice(0, 20).forEach((b) => q.appendChild(mi(fmtWhen(b.when), () => restoreBackup(b))));
+    q.appendChild(hr());
+    q.appendChild(mi('예비본 폴더 열기', () => window.api.backupFolder(filePath)));
+  });
 }
 async function openDoc() {
   exitTemplateMode();
@@ -1913,6 +2065,7 @@ function buildMenu(name, p) {
         hr(),
         mi('저장', () => save(false), { key: 'Ctrl+S' }),
         mi('다른 이름으로 저장…', () => save(true), { key: 'Ctrl+Shift+S' }),
+        sub('예비본 (자동 백업)', backupItems),
         hr(),
         mi('PowerPoint 파일(.pptx)로 내보내기…', () => exportPptx()),
         mi('PDF로 내보내기…', () => exportPdf(), { key: 'Ctrl+P' }), hr(),
@@ -1922,7 +2075,7 @@ function buildMenu(name, p) {
       add(mi('실행 취소', undo, { key: 'Ctrl+Z' }), mi('다시 실행', redo, { key: 'Ctrl+Y', disabled: !redoStack.length }), hr(),
         mi('잘라내기', () => copySel(true), { key: 'Ctrl+X' }), mi('복사', () => copySel(false), { key: 'Ctrl+C' }),
         mi('붙여넣기', paste, { key: 'Ctrl+V' }), mi('복제', duplicateSel, { key: 'Ctrl+D' }),
-        mi('삭제', deleteSel, { key: 'Delete', disabled: !sel.length }), hr(),
+        mi('삭제 (휴지통으로)', deleteSel, { key: 'Delete', disabled: !sel.length }), mi(`휴지통…${doc.trash?.length ? ` (${doc.trash.length})` : ''}`, openTrash, { disabled: !!tplMode }), hr(),
         mi('모두 선택', () => { if (editing) finishEdit(); sel = S().elements.map((x) => x.id); drawSelection(); updateRibbon(); }, { key: 'Ctrl+A' }));
       break;
     case 'insert':
@@ -2345,6 +2498,7 @@ function setupEvents() {
 
 function onKey(e) {
   if (!$('dlg').classList.contains('hidden')) return;
+  if (trashOpen()) { if (e.key === 'Escape') { e.preventDefault(); closeTrash(); } return; }
   if (!$('setDlg').classList.contains('hidden')) { const k = e.key; if (k === 'Escape') closeSettings(false); if (k === 'Enter') closeSettings(true); return; }
   if (show) return showKey(e);
   const k = e.key, ctrl = e.ctrlKey || e.metaKey, lk = k.length === 1 ? k.toLowerCase() : k;
@@ -2450,5 +2604,5 @@ window.SM = {
   exportPptx, exportPdf, buildPptx: () => buildPptx(doc, docName()),
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
   loadDoc, setView, setFocusMode, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
-  setSplit, splitT: () => splitT, newAlt, switchAlt, pasteImages,
+  setSplit, splitT: () => splitT, newAlt, switchAlt, pasteImages, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
 };

@@ -116,20 +116,92 @@ ipcMain.handle('app-version', () => app.getVersion());
 const winOf = (e) => BrowserWindow.fromWebContents(e.sender);
 const DOC_FILTERS = [{ name: '슬라이드 메이커 파일', extensions: ['slides'] }, { name: '모든 파일', extensions: ['*'] }];
 
-async function writeAtomic(p, data) {
+// ---------- 안전한 저장 (2026-12-15 사용자: 저장하던 순간 건물 전기가 나가 파일 속이 전부 0으로 비어 버림) ----------
+// 예전: 임시 파일에 쓰고 바로 바꿔치기 → Windows가 내용을 디스크에 다 쓰기 전에 전기가 나가면 이름만 바뀌고 속이 빔.
+// 지금: ① 임시 파일에 쓰고 fsync(디스크에 끝까지 쓴 것 확인) ② 다시 읽어 똑같은지 검사 ③ 바꿔치기.
+//       그리고 .slides는 바꾸기 전 멀쩡한 이전 내용을 userData\backups\에 예비본으로 남김(5분에 하나, 파일마다 최근 40개).
+//       자동 보관본(autosave.json)도 바로 전 것을 autosave.prev.json으로 남김.
+const BACKUP_EVERY = 5 * 60 * 1000, BACKUP_KEEP = 40;
+const backupRoot = () => path.join(app.getPath('userData'), 'backups');
+function goodJson(buf) {
+  if (!buf || !buf.length) return false;
+  try { const o = JSON.parse(Buffer.isBuffer(buf) ? buf.toString('utf8') : buf); return !!o && typeof o === 'object'; } catch { return false; }
+}
+function backupDirOf(p) {
+  const h = require('crypto').createHash('md5').update(path.resolve(p).toLowerCase()).digest('hex').slice(0, 8);
+  const base = path.basename(p).replace(/\.slides$/i, '').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+  return path.join(backupRoot(), base + '__' + h);
+}
+const stamp = (d = new Date()) => { const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}`; };
+function listBackups(p) {
+  try {
+    const dir = backupDirOf(p);
+    return fs.readdirSync(dir).filter((f) => f.endsWith('.slides')).sort().reverse()
+      .map((f) => { const st = fs.statSync(path.join(dir, f)); return { file: path.join(dir, f), when: st.mtimeMs, size: st.size }; });
+  } catch { return []; }
+}
+// 지금 있는 파일(p)이 멀쩡하면 예비본으로 복사해 둠
+async function keepBackup(p, kind) {
+  try {
+    if (kind === 'autosave') {
+      const prev = p.replace(/\.json$/, '.prev.json');
+      let st = null; try { st = await fsp.stat(prev); } catch {}
+      if (st && Date.now() - st.mtimeMs < 30000) return;
+      const cur = await fsp.readFile(p).catch(() => null);
+      if (goodJson(cur)) await durableWrite(prev, cur);
+      return;
+    }
+    if (kind !== 'doc') return;
+    const dir = backupDirOf(p), list = listBackups(p);
+    if (list.length && Date.now() - list[0].when < BACKUP_EVERY) return;
+    const cur = await fsp.readFile(p).catch(() => null);
+    if (!goodJson(cur)) return;   // 이미 깨진 건 예비본으로 안 남김
+    await fsp.mkdir(dir, { recursive: true });
+    await durableWrite(path.join(dir, stamp() + '.slides'), cur);
+    await fsp.writeFile(path.join(dir, '원래 파일 위치.txt'), p, 'utf8').catch(() => {});
+    for (const old of listBackups(p).slice(BACKUP_KEEP)) await fsp.rm(old.file, { force: true });
+  } catch (err) { console.warn('예비본을 남기지 못함', err); }
+}
+// 디스크에 끝까지 쓰고(fsync) 다시 읽어 확인한 뒤 바꿔치기
+async function durableWrite(p, data) {
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
   const tmp = p + '.tmp-' + process.pid;
-  await fsp.writeFile(tmp, data);
+  const fh = await fsp.open(tmp, 'w');
+  try { await fh.writeFile(buf); await fh.sync(); } finally { await fh.close(); }
+  const back = await fsp.readFile(tmp);
+  if (!back.equals(buf)) { await fsp.rm(tmp, { force: true }); throw new Error('저장한 내용을 다시 확인하지 못했어요'); }
   await fsp.rename(tmp, p);
 }
+async function writeAtomic(p, data, kind) {
+  if (kind) await keepBackup(p, kind);
+  await durableWrite(p, data);
+}
+function durableWriteSync(p, data) {
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
+  const tmp = p + '.tmp-' + process.pid;
+  const fd = fs.openSync(tmp, 'w');
+  try { let off = 0; while (off < buf.length) off += fs.writeSync(fd, buf, off, buf.length - off); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  if (!fs.readFileSync(tmp).equals(buf)) { fs.rmSync(tmp, { force: true }); throw new Error('저장 확인 실패'); }
+  fs.renameSync(tmp, p);
+}
+// 열 때 파일이 깨져 있으면 예비본 목록을 같이 돌려줌
+const withBackups = (p, text) => (goodJson(text) ? { path: p, text } : { path: p, text, broken: true, backups: listBackups(p) });
+ipcMain.handle('backup-list', (_e, p) => (p ? listBackups(p) : []));
+ipcMain.handle('backup-read', async (_e, f) => {
+  const root = path.resolve(backupRoot()) + path.sep;
+  if (!path.resolve(f).startsWith(root)) return null;   // 예비본 폴더 안의 파일만
+  try { return await fsp.readFile(f, 'utf8'); } catch { return null; }
+});
+ipcMain.handle('backup-folder', (_e, p) => { const d = p ? backupDirOf(p) : backupRoot(); fs.mkdirSync(d, { recursive: true }); shell.openPath(d); });
 
 ipcMain.handle('file-open', async (e) => {
   const r = await dialog.showOpenDialog(winOf(e), { title: '열기', filters: DOC_FILTERS, properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   const p = r.filePaths[0];
-  return { path: p, text: await fsp.readFile(p, 'utf8') };
+  return withBackups(p, await fsp.readFile(p, 'utf8'));
 });
 ipcMain.handle('file-read', async (_e, p) => {
-  try { return { path: p, text: await fsp.readFile(p, 'utf8') }; } catch { return null; }
+  try { return withBackups(p, await fsp.readFile(p, 'utf8')); } catch { return null; }
 });
 // path가 없거나 saveAs면 저장 대화상자를 띄움. 저장한 경로를 돌려줌(취소하면 null).
 ipcMain.handle('file-save', async (e, { path: p, text, saveAs, defaultName }) => {
@@ -138,7 +210,7 @@ ipcMain.handle('file-save', async (e, { path: p, text, saveAs, defaultName }) =>
     if (r.canceled || !r.filePath) return null;
     p = r.filePath;
   }
-  await writeAtomic(p, text);
+  await writeAtomic(p, text, 'doc');
   return p;
 });
 // 내보내기: testPath가 있으면 대화상자 없이 그 경로에 씀(시험용)
@@ -172,11 +244,16 @@ ipcMain.handle('open-path', (_e, p) => shell.openPath(p));
 
 // 자동 저장 (%APPDATA%\slidemaker\autosave.json) — 앱을 다시 켜면 하던 작업이 그대로 열림
 const autosavePath = () => path.join(app.getPath('userData'), 'autosave.json');
-ipcMain.handle('autosave-read', async () => { try { return await fsp.readFile(autosavePath(), 'utf8'); } catch { return null; } });
+ipcMain.handle('autosave-read', async () => {
+  for (const f of [autosavePath(), autosavePath().replace(/\.json$/, '.prev.json')]) {   // 깨졌으면 바로 전 보관본
+    try { const t = await fsp.readFile(f, 'utf8'); if (goodJson(t)) return t; } catch {}
+  }
+  return null;
+});
 // 창이 사라지기 직전에 화면이 부르는 "바로 저장" (기다리지 않고 그 자리에서 씀)
 ipcMain.on('save-sync', (e, { box, path: p, fileText, layouts }) => {
   try {
-    const w = (f, d) => { fs.writeFileSync(f + '.tmp', d); fs.renameSync(f + '.tmp', f); };
+    const w = (f, d) => durableWriteSync(f, d);   // 꺼지기 직전에도 디스크에 끝까지 씀
     w(autosavePath(), box);
     if (p && fileText) w(p, fileText);
     if (layouts) w(layoutsPath(), layouts);
@@ -187,7 +264,7 @@ ipcMain.on('save-sync', (e, { box, path: p, fileText, layouts }) => {
 const layoutsPath = () => path.join(app.getPath('userData'), 'layouts.json');
 ipcMain.handle('layouts-read', async () => { try { return await fsp.readFile(layoutsPath(), 'utf8'); } catch { return null; } });
 ipcMain.handle('layouts-write', async (_e, text) => { await writeAtomic(layoutsPath(), text); return true; });
-ipcMain.handle('autosave-write', async (_e, text) => { await writeAtomic(autosavePath(), text); return true; });
+ipcMain.handle('autosave-write', async (_e, text) => { await writeAtomic(autosavePath(), text, 'autosave'); return true; });
 
 // 클립보드 (그림 붙여넣기용)
 // 탐색기에서 복사한 파일 목록 (CF_HDROP) → 경로들. 그림 파일을 Ctrl+C 한 경우 (2026-12-15 사용자: 복사한 그림 붙이기)

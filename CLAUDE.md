@@ -26,6 +26,8 @@
   - `app.js`: 편집기 전체(상태·실행 취소·선택/이동/크기/회전·글자 편집·메뉴·도구 모음 명령·템플릿 편집(tplMode)·슬라이드 쇼·파일). 시험용 `window.SM`.
   - 슬라이드 안(1안·2안·3안, 2026-12-15 사용자: 스크리브너처럼 페이지마다 여러 안): 지금 보는 안은 슬라이드 자체(elements·bg·layout·notes), 나머지는 `s.alts[i]`에 보관, `s.alts[s.altCur]`엔 이름만. 그래서 쇼·내보내기는 손댈 필요 없음. 슬라이드 위 탭(#altBar), 슬라이드 메뉴 → 안, Ctrl+Alt+N 새 안, Alt+←/→ 바꾸기. 안이 하나면 `alts` 없음.
   - 분할 보기(2026-12-15 사용자: 두 창, 둘 다 고치기 · 고르기는 슬라이드 목록에서): 편집기는 하나(.center), 다른 창 #splitPane은 그림(renderSlide)만. `splitT={id,alt}` = 다른 창 내용, `splitAct` L/R = 편집기 자리. 다른 창을 누르면 `splitActivate`가 편집기를 그 자리로 옮기고(.workspace.split-r로 순서 바꿈) 그 슬라이드·안을 엶. 목록에서 고른 슬라이드는 고치는 창으로. 다른 창 슬라이드는 목록에 점선(.split-other). Ctrl+\, 상태 줄 버튼, 보기 메뉴. 오른쪽 너비 `splitW`(--splitW).
+  - 휴지통(2026-12-15 사용자): Delete로 지운 개체·슬라이드·안은 `doc.trash`(파일 안, 최근 40개)로. 편집 메뉴 → 휴지통…에서 되살리기·영구 삭제·비우기. 빈 글 상자는 안 넣음.
+  - 안전한 저장(2026-12-15 사용자: 저장 중 건물 전기가 나가 .slides 속이 전부 0이 됨): main.js `durableWrite` = 임시 파일에 쓰고 fsync → 다시 읽어 비교 → 바꿔치기. .slides는 바꾸기 전 멀쩡한 이전 내용을 `%APPDATA%\슬라이드 메이커\backups\<이름>__<해시>\`에 5분마다 하나(최근 40개). autosave.json은 autosave.prev.json도 남기고 읽을 때 깨졌으면 prev로. 깨진 파일을 열면 가장 최근 예비본으로 되살릴지 물어봄, 파일 메뉴 → 예비본(자동 백업)에서 시간 골라 되돌리기(Ctrl+Z 됨). 주의: userData는 productName 따라 `%APPDATA%\슬라이드 메이커` (slidemaker 아님).
   - `render.js`: 슬라이드 그리기(편집·미리 보기·쇼·PDF 공용), 테마·도형 모양.
   - `export.js`: pptx 만들기(pptxgenjs) · PDF 인쇄 화면.
   - `vendor/pptxgen.bundle.js`: pptxgenjs 브라우저용 파일(node_modules에서 복사해 git에 넣음).
