@@ -7,4 +7,4 @@
 !/SlideMaker-win32-x64/resources/
 /SlideMaker-win32-x64/resources/*
 !/SlideMaker-win32-x64/resources/app/
-/SlideMaker-win32-x64/resources/app/node_modules/
+/SlideMaker-win32-x64/resources/app/node_modules/!/installer/
