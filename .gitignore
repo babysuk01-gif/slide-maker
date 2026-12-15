@@ -7,4 +7,6 @@
 !/SlideMaker-win32-x64/resources/
 /SlideMaker-win32-x64/resources/*
 !/SlideMaker-win32-x64/resources/app/
-/SlideMaker-win32-x64/resources/app/node_modules/!/installer/
+# node_modules도 기록함 (2026-12-16: 새 라이브러리도 업데이트로 노트북에 가게)
+!/installer/
+
