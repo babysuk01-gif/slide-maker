@@ -1061,27 +1061,30 @@ const slideLabel = (s, i) => {
   const tx = t ? t.html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim() : '';
   return `${i + 1}. ${tx ? (tx.length > 22 ? tx.slice(0, 22) + '…' : tx) : '(제목 없음)'}`;
 };
+// 다른 창은 고치는 창(.center: 편집 칸 + 메모 칸)과 똑같은 틀·계산으로 그림 → 창을 오가도 슬라이드 자리·크기가 그대로 (2026-12-15 사용자: 조금씩 움직이는 게 싫어)
 function renderSplit() {
   if (!splitOn || tplMode || !$('splitPane')) return;
   const r = splitResolve(); if (!r) return;
-  const head = $('splitHead'), body = $('splitBody'), notes = $('splitNotes');
-  const nAlt = altList(r.s).length, same = r.i === cur && r.alt === altCurOf(S());
-  const t = document.createElement('span'); t.className = 'sp-title';
-  t.textContent = slideLabel(r.view, r.i) + (nAlt > 1 ? ` · ${altList(r.s)[r.alt].name}` : '');
-  const h = document.createElement('span'); h.className = 'sp-hint'; h.textContent = same ? '고치는 창과 같은 화면' : '누르면 여기서 고쳐요';
-  const g = document.createElement('span'); g.className = 'grow';
-  const x = document.createElement('button'); x.className = 'sp-btn sp-x'; x.textContent = '✕'; x.title = '분할 보기 닫기 (Ctrl+\\)'; x.onclick = () => setSplit(false);
-  head.replaceChildren(t, h, g, x);
-  // 창 크기에 맞춰 슬라이드 그리기 (고치는 창과 비슷한 자리·크기)
-  const bw = body.clientWidth - 60, bh = body.clientHeight - 86;
-  const w = Math.max(120, Math.min(bw, bh * doc.w / doc.h)), sc = w / doc.w;
-  const f = document.createElement('div'); f.className = 'sp-frame' + (same ? ' same' : '');
-  f.style.width = w + 'px'; f.style.height = doc.h * sc + 'px';
+  const body = $('splitBody'), notes = $('splitNotes');
+  const same = r.i === cur && r.alt === altCurOf(S());
+  $('splitPane').title = same ? '고치는 창과 같은 화면이에요' : `${slideLabel(r.view, r.i)} — 누르면 여기서 고쳐요`;
+  // 크기: 고치는 창의 fitZoom과 같은 식 (손으로 확대했으면 같은 배율)
+  const z = zoomMode === 'fit' ? Math.max(0.1, Math.min((body.clientWidth - 60) / doc.w, (body.clientHeight - 60) / doc.h)) : zoom;
+  const st = document.createElement('div'); st.className = 'sp-stage' + (same ? ' same' : '');
+  st.style.width = doc.w * z + 'px'; st.style.height = doc.h * z + 'px';
+  // 안 탭도 고치는 창과 같은 자리에 (모양만)
+  const bar = document.createElement('div'); bar.className = 'alt-bar';
+  const L = altList(r.s);
+  L.forEach((a, i) => { const t = document.createElement('button'); t.className = 'alt-tab' + (i === r.alt ? ' on' : ''); t.textContent = a.name; t.tabIndex = -1; bar.appendChild(t); });
+  const add = document.createElement('button'); add.className = 'alt-add'; add.textContent = L.length > 1 ? '＋' : '＋ 다른 안'; add.tabIndex = -1; bar.appendChild(add);
   const rd = renderSlide(doc, r.view, { index: r.i });
-  rd.style.transform = `scale(${sc})`; f.appendChild(rd);
-  body.replaceChildren(f);
+  rd.classList.add('sp-slide'); rd.style.transform = `scale(${z})`;
+  st.append(bar, rd);
+  const hint = document.createElement('div'); hint.className = 'sp-hint'; hint.textContent = same ? '고치는 창과 같은 화면' : '누르면 여기서 고쳐요';
+  body.replaceChildren(st, hint);
   notes.textContent = r.view.notes || '';
-  notes.classList.toggle('hidden', !r.view.notes);
+  notes.classList.toggle('empty', !r.view.notes);
+  notes.classList.toggle('hidden', !showNotes);
 }
 function setupSplit() {
   const grip = $('splitGrip'), pane = $('splitPane');
@@ -1101,6 +1104,7 @@ function setupSplit() {
     e.preventDefault(); splitActivate();
   });
   pane.addEventListener('contextmenu', (e) => e.preventDefault());
+  $('splitClose').onclick = () => setSplit(false);
   new ResizeObserver(() => { if (splitOn) renderSplit(); }).observe($('splitBody'));
   applySplitLayout();
   if (localStorage.getItem('splitOn')) setSplit(true);
@@ -1872,7 +1876,7 @@ const CMD = {
   viewNormal: () => setView('normal'), viewSorter: () => setView('sorter'),
   zoomFit: () => { zoomMode = 'fit'; applyZoom(); drawSelection(); },
   zoomIn: () => setZoom(Math.round(zoom * 100 + 10) / 100), zoomOut: () => setZoom(Math.round(zoom * 100 - 10) / 100),
-  toggleNotes: () => { showNotes = !showNotes; applyNotes(); },
+  toggleNotes: () => { showNotes = !showNotes; applyNotes(); renderSplit(); },
   highlightMenu: (a, btn) => colorMenu(btn, setHighlight, { none: '강조 없음' }),
   valignMenu: (a, btn) => openPopup(btn, valignItems),
   shapesMenu: (a, btn) => openPopup(btn, shapeGrid),
