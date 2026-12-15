@@ -37,6 +37,7 @@ Source: "{#Src}\SlideMaker-win32-x64\*"; DestDir: "{app}\SlideMaker-win32-x64"; 
 Source: "{#Src}\.git\*"; DestDir: "{app}\.git"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#Src}\.gitignore"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Src}\CLAUDE.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Src}\installer\*"; DestDir: "{app}\installer"; Flags: ignoreversion   ; git 기록과 같게 (빠지면 "고치는 중"으로 보여 업데이트를 안 받음)
 
 [Icons]
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#Exe}"; WorkingDir: "{app}\SlideMaker-win32-x64"; Tasks: startmenu
