@@ -1067,7 +1067,6 @@ function renderSplit() {
   const r = splitResolve(); if (!r) return;
   const body = $('splitBody'), notes = $('splitNotes');
   const same = r.i === cur && r.alt === altCurOf(S());
-  $('splitPane').title = same ? '고치는 창과 같은 화면이에요' : `${slideLabel(r.view, r.i)} — 누르면 여기서 고쳐요`;
   // 크기: 고치는 창의 fitZoom과 같은 식 (손으로 확대했으면 같은 배율)
   const z = zoomMode === 'fit' ? Math.max(0.1, Math.min((body.clientWidth - 60) / doc.w, (body.clientHeight - 60) / doc.h)) : zoom;
   const st = document.createElement('div'); st.className = 'sp-stage' + (same ? ' same' : '');
@@ -1080,8 +1079,7 @@ function renderSplit() {
   const rd = renderSlide(doc, r.view, { index: r.i });
   rd.classList.add('sp-slide'); rd.style.transform = `scale(${z})`;
   st.append(bar, rd);
-  const hint = document.createElement('div'); hint.className = 'sp-hint'; hint.textContent = same ? '고치는 창과 같은 화면' : '누르면 여기서 고쳐요';
-  body.replaceChildren(st, hint);
+  body.replaceChildren(st);   // 2026-12-15 사용자: "누르면 여기서 고쳐요" 안내 문구는 안 보이게
   notes.textContent = r.view.notes || '';
   notes.classList.toggle('empty', !r.view.notes);
   notes.classList.toggle('hidden', !showNotes);
