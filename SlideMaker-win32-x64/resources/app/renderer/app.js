@@ -308,6 +308,7 @@ function updateTitle() {
   }
   $('docName').textContent = docName();
   $('dirtyMark').textContent = saveError ? '· ⚠ 저장이 막혔어요 — 다시 시도 중' : !filePath ? '· 자동 보관됨 (파일로 남기려면 Ctrl+S)' : dirty || savingNow ? '· 저장 중…' : '· 저장됨';
+  syncPresence();
   $('dirtyMark').classList.toggle('save-error', !!saveError);
   $('dirtyMark').title = saveError ? saveError + '\n작업 내용은 앱 안 자동 보관본에 따로 남아 있어요.' : '';
   document.title = `${docName()} - 슬라이드 메이커`;
@@ -1753,7 +1754,7 @@ function autosaveNow() {
   const dj = JSON.stringify(doc);   // 큰 파일도 한 번만 글자로 바꿈
   lastDocSize = dj.length;
   const box = `{"doc":${dj},"filePath":${JSON.stringify(filePath)},"cur":${cur},"dirty":${dirty}}`;
-  const fileText = path && wasDirty ? `{"app":"SlideMaker","v":1,"doc":${dj}}` : null;
+  const fileText = path && wasDirty && !conflictBusy ? `{"app":"SlideMaker","v":1,"doc":${dj}}` : null;
   savingNow = true;
   saveChain = saveChain.then(async () => {
     await window.api.autosaveWrite(box);
@@ -1763,6 +1764,7 @@ function autosaveNow() {
     }
     if (saveError) { saveError = ''; toast('다시 저장됐어요'); }
   }).catch((e) => {
+    if (cleanErr(e) === 'CHANGED_OUTSIDE') { resolveConflict(); return; }
     // 저장이 막혀도(OneDrive 잠금·디스크 꽉 참·USB 뺌 등) 알리고 5초마다 다시 시도. 알림은 이유가 바뀔 때만.
     const msg = cleanErr(e);
     console.error(e);
@@ -1796,6 +1798,88 @@ window.api.onFlushBeforeClose(async () => {
   try { await autosaveNow(); } finally { window.api.closeReady(); }
 });
 
+// ---------- 드롭박스로 데스크톱·노트북 같이 쓰기 (2026-12-16) ----------
+const agoText = (ms) => (ms < 90e3 ? '방금' : `${Math.round(ms / 60e3)}분 전`);
+let syncInfo = { on: false }, conflictBusy = false, presencePath, warnedOther = '';
+// 제목이 바뀔 때마다 부름: 지금 연 파일을 "열려 있음"으로 알리고 지켜봄
+function syncPresence() {
+  if (filePath === presencePath) return;
+  presencePath = filePath;
+  window.api.presenceSet?.(filePath);
+  window.api.watchFile?.(filePath);
+  warnedOther = '';
+}
+// 다른 컴퓨터가 고친 내용이 드롭박스로 내려옴
+window.api.onFileChangedOutside?.(async (p) => {
+  if (p !== filePath || conflictBusy) return;
+  if (dirty || editing) return resolveConflict();
+  const r = await window.api.fileRead(p);
+  const d = r && parseDocText(r.text);
+  if (!d) return;   // 아직 다 안 내려왔거나 깨짐 → 다음 변화 때
+  replaceDoc(d);
+  toast('다른 컴퓨터에서 고친 내용을 불러왔어요 (Ctrl+Z로 되돌리기)');
+});
+// 지금 문서를 다른 내용으로 바꿈 (Ctrl+Z로 원래대로). 저장 안 된 걸로 표시하지 않음
+function replaceDoc(d) {
+  if (editing) finishEdit(true);
+  const keep = cur;
+  change(() => { doc = d; cur = clamp(keep, 0, doc.slides.length - 1); sel = []; });
+  dirty = false; updateTitle();
+}
+// 양쪽에서 고쳤을 때 어떻게 할지 물어봄
+async function resolveConflict() {
+  if (conflictBusy || !filePath) return;
+  conflictBusy = true;
+  try {
+    const others = await window.api.presenceCheck?.(filePath).catch(() => []) || [];
+    const a = await window.api.conflictAsk({ name: docName(), computer: others[0]?.computer });
+    const p = filePath;
+    if (editing) finishEdit();
+    if (a === 'mine') {
+      await window.api.fileSave({ path: p, text: JSON.stringify({ app: 'SlideMaker', v: 1, doc }), force: true });
+      dirty = false; toast('내 것으로 저장했어요');
+    } else {
+      const r = await window.api.fileRead(p), d = r && parseDocText(r.text);
+      if (!d) { toast('다른 쪽 파일을 읽지 못했어요. 잠시 뒤 다시 물어볼게요'); return; }
+      if (a === 'both') {
+        const copy = p.replace(/(\.slides)?$/i, ` (${syncInfo.host || '이 컴퓨터'} 사본).slides`);
+        await window.api.fileSave({ path: copy, text: JSON.stringify({ app: 'SlideMaker', v: 1, doc }), force: true });
+        toast(`내 것은 "${copy.split(/[\\/]/).pop()}"로 따로 저장했어요`);
+      }
+      replaceDoc(d);
+      if (a === 'theirs') toast('다른 쪽 것을 불러왔어요 (Ctrl+Z로 내 것으로)');
+    }
+  } catch (e) { console.error(e); toast('저장하지 못했어요: ' + cleanErr(e)); }
+  finally { conflictBusy = false; updateTitle(); }
+}
+// 1분마다: 내가 연 파일을 다른 컴퓨터도 열었는지 (한 번만 알림)
+setInterval(async () => {
+  if (!syncInfo.on || !filePath) return;
+  const o = await window.api.presenceCheck(filePath).catch(() => []);
+  const key = o.map((x) => x.computer).join(',');
+  if (key && key !== warnedOther) toast(`"${o[0].computer}" 컴퓨터에서도 이 파일을 열었어요. 한쪽에서만 고치세요`);
+  warnedOther = key;
+}, 60e3);
+// 글자 기본값을 두 컴퓨터가 같이 씀 (나중에 바꾼 쪽이 이김)
+async function pullSharedSettings() {
+  try {
+    const t = await window.api.sharedSettingsRead?.();
+    const o = t && JSON.parse(t);
+    const mine = +localStorage.getItem('textDefaultsAt') || 0;
+    if (o?.textDefaults && o.at > mine) {
+      DEF = { ...DEF_FALLBACK, ...o.textDefaults };
+      localStorage.setItem('textDefaults', JSON.stringify(DEF));
+      localStorage.setItem('textDefaultsAt', String(o.at));
+    } else if (syncInfo.on && (!o || mine > (o.at || 0))) pushSharedSettings(mine || Date.now());
+  } catch (e) { console.error(e); }
+}
+function pushSharedSettings(at = Date.now()) {
+  localStorage.setItem('textDefaultsAt', String(at));
+  window.api.sharedSettingsWrite?.(JSON.stringify({ at, textDefaults: DEF })).catch(() => {});
+}
+// 다른 창에 갔다 오면 템플릿·설정을 다시 읽음 (다른 컴퓨터에서 고쳤을 수 있음)
+addEventListener('focus', () => { if (syncInfo.on && !tplMode) { loadTemplates(); pullSharedSettings(); } });
+
 function recent() { try { return JSON.parse(localStorage.getItem('recent') || '[]'); } catch { return []; } }
 function addRecent(p) { localStorage.setItem('recent', JSON.stringify([p, ...recent().filter((x) => x !== p)].slice(0, 12))); }
 
@@ -1806,7 +1890,8 @@ async function save(saveAs) {
   const text = JSON.stringify({ app: 'SlideMaker', v: 1, doc });
   let p;
   try { p = await window.api.fileSave({ path: filePath, text, saveAs, defaultName: docName() + '.slides' }); }
-  catch (e) { alert('저장하지 못했어요.\n' + cleanErr(e) + '\n\n작업 내용은 앱 안 자동 보관본에 남아 있어요. 다른 곳에 "다른 이름으로 저장"을 해 보세요.'); return false; }
+  catch (e) {
+    if (cleanErr(e) === 'CHANGED_OUTSIDE') { resolveConflict(); return false; } alert('저장하지 못했어요.\n' + cleanErr(e) + '\n\n작업 내용은 앱 안 자동 보관본에 남아 있어요. 다른 곳에 "다른 이름으로 저장"을 해 보세요.'); return false; }
   if (!p) return false;
   filePath = p; dirty = false;
   addRecent(p); updateTitle(); autosaveNow(); closeBackstage();
@@ -1829,6 +1914,8 @@ const parseDocText = (t) => { try { const o = JSON.parse(t); return o?.doc && Ar
 const fmtWhen = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 // 파일 열기. 깨진 파일이면(저장 중 전기가 나간 경우 등) 가장 최근 예비본으로 되살릴지 물어봄 (2026-12-15)
 async function loadFileText(r) {
+  const others = await window.api.presenceCheck?.(r.path).catch(() => []) || [];
+  if (others.length && !confirm(`이 파일은 지금 "${others[0].computer}" 컴퓨터에서도 열려 있어요 (${agoText(others[0].ago)} 확인).\n양쪽에서 같이 고치면 한쪽 내용이 덮어써질 수 있어요.\n저쪽 앱을 먼저 끄는 게 안전해요.\n\n그래도 열까요?`)) return;
   const d = parseDocText(r.text);
   if (d) { loadDoc(d, r.path); addRecent(r.path); return; }
   const name = r.path.split(/[\\/]/).pop();
@@ -2268,7 +2355,7 @@ function closeSettings(ok) {
   const t = +$('setTitle').value, b = +$('setBody').value;
   if (!(t > 0) || !(b > 0)) { toast('글자 크기는 0보다 큰 숫자로 넣어 주세요'); return; }
   DEF = { title: clamp(t, 1, 400), body: clamp(b, 1, 400) };
-  localStorage.setItem('textDefaults', JSON.stringify(DEF));
+  localStorage.setItem('textDefaults', JSON.stringify(DEF)); pushSharedSettings();
   // 저장된 템플릿에도 반영
   const tplList = tplMode ? doc.slides : templates.slides;
   tplList.forEach((t) => applyDefaultsToEls(t.elements));
@@ -2620,9 +2707,11 @@ function onKey(e) {
   document.execCommand('defaultParagraphSeparator', false, 'div');
   setupToolbar();
   setupEvents();
+  syncInfo = (await window.api.syncInfo?.()) || { on: false };
   await loadTemplates();
+  await pullSharedSettings();
   if (!localStorage.getItem('textDefaults')) {
-    localStorage.setItem('textDefaults', JSON.stringify(DEF));
+    localStorage.setItem('textDefaults', JSON.stringify(DEF)); pushSharedSettings();
     templates.slides.forEach((t) => applyDefaultsToEls(t.elements));
     saveTemplates();
   }
@@ -2635,7 +2724,14 @@ function onKey(e) {
   } catch (e) { console.error('자동 저장을 읽지 못함', e); }
   renderAll(); updateTitle();
   setupSplit();
-  if (dirty && filePath) autosaveNow();   // 지난번에 파일까지 못 쓰고 꺼졌으면 지금 씀
+  if (filePath) {
+    // 꺼져 있는 동안 다른 컴퓨터에서 고쳤으면: 이쪽에 안 저장된 게 없으면 그걸 불러오고, 있으면 물어봄
+    const r = await window.api.fileRead(filePath).catch(() => null), d = r && parseDocText(r.text);
+    if (d && JSON.stringify(d) !== JSON.stringify(doc)) {
+      if (!dirty) { doc = d; cur = clamp(cur, 0, doc.slides.length - 1); renderAll(); updateTitle(); toast('다른 컴퓨터에서 고친 내용을 불러왔어요'); }
+      else resolveConflict();
+    } else if (dirty) autosaveNow();   // 지난번에 파일까지 못 쓰고 꺼졌으면 지금 씀
+  }
   const upd = +localStorage.getItem('updateRestart') || 0;
   localStorage.removeItem('updateRestart');
   if (Date.now() - upd > 60000) openBackstage('home');   // 앱을 켤 때는 먼저 프레젠테이션 고르는 화면
@@ -2648,5 +2744,5 @@ window.SM = {
   exportPptx, exportPdf, buildPptx: () => buildPptx(doc, docName()),
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
   loadDoc, setView, setFocusMode, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
-  setSplit, splitT: () => splitT, newAlt, switchAlt, pasteImages, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
+  setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, newAlt, switchAlt, pasteImages, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
 };

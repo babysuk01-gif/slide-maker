@@ -31,6 +31,29 @@ function inside(base, target) {
   return rel && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
+// ---------- 드롭박스로 데스크톱·노트북 같이 쓰기 (2026-12-16 사용자) ----------
+// 드롭박스\슬라이드 메이커\
+//   app-code.git   앱 코드(git). 고치고 commit하면 여기로 보내고(post-commit), 다른 컴퓨터 앱이 받아서 스스로 새로워짐(codeSync)
+//   설정\          템플릿(layouts.json)·글자 기본값(settings.json)·지금 열린 파일 표시(열린 파일\<컴퓨터>.json)
+//   작업 파일\      .slides 저장 기본 폴더
+// 시험 창(APP_TEST_HIDE)은 진짜 드롭박스를 건드리지 않음: SLIDEMAKER_SYNC_DIR로 가짜 폴더를 줄 때만 씀
+const os = require('os');
+const { execFile } = require('child_process');
+const HOST = process.env.SLIDEMAKER_HOST || os.hostname();
+function dropboxRoot() {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(process.env.LOCALAPPDATA || '', 'Dropbox', 'info.json'), 'utf8'));
+    const p = j.personal?.path || j.business?.path;
+    if (p && fs.existsSync(p)) return p;
+  } catch {}
+  const d = path.join(os.homedir(), 'Dropbox');
+  return fs.existsSync(d) ? d : null;
+}
+const SYNC = process.env.SLIDEMAKER_SYNC_DIR || (HIDE ? null : (() => { const d = dropboxRoot(); return d && path.join(d, '슬라이드 메이커'); })());
+const SYNC_BASE = SYNC && path.dirname(SYNC);          // 드롭박스 맨 위 (두 컴퓨터에서 같은 파일인지 비교하는 기준)
+const sharedDir = SYNC && path.join(SYNC, '설정');
+const workDir = SYNC && path.join(SYNC, '작업 파일');
+
 // app://app/...  -> 이 앱 폴더의 파일
 // app://data/... -> userData 폴더 (%APPDATA%\slidemaker)
 function registerProtocol() {
@@ -255,24 +278,65 @@ ipcMain.handle('backup-read', async (_e, f) => {
 });
 ipcMain.handle('backup-folder', (_e, p) => { const d = p ? backupDirOf(p) : backupRoot(); fs.mkdirSync(d, { recursive: true }); shell.openPath(d); });
 
+// 다른 컴퓨터(드롭박스)나 다른 프로그램이 파일을 바꿨는지: 내가 마지막으로 읽거나 쓴 때의 크기·시각과 비교
+const known = new Map();
+const kkey = (p) => path.resolve(p).toLowerCase();
+async function remember(p) { try { const s = await fsp.stat(p); known.set(kkey(p), { size: s.size, mtimeMs: s.mtimeMs }); } catch {} }
+function rememberSync(p) { try { const s = fs.statSync(p); known.set(kkey(p), { size: s.size, mtimeMs: s.mtimeMs }); } catch {} }
+const differs = (k, s) => s.size !== k.size || Math.abs(s.mtimeMs - k.mtimeMs) > 1;
+async function changedOutside(p) { const k = known.get(kkey(p)); if (!k) return false; try { return differs(k, await fsp.stat(p)); } catch { return false; } }
+function changedOutsideSync(p) { const k = known.get(kkey(p)); if (!k) return false; try { return differs(k, fs.statSync(p)); } catch { return false; } }
+const CHANGED = 'CHANGED_OUTSIDE';
+let testAnswer = 'both';
+ipcMain.handle('test-answer', (_e, a) => { if (HIDE) testAnswer = a; });
+const docDefault = (name) => { if (!workDir) return name; try { fs.mkdirSync(workDir, { recursive: true }); } catch {} return path.join(workDir, name); };
+
 ipcMain.handle('file-open', async (e) => {
-  const r = await dialog.showOpenDialog(winOf(e), { title: '열기', filters: DOC_FILTERS, properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(winOf(e), { title: '열기', defaultPath: workDir && fs.existsSync(workDir) ? workDir : undefined, filters: DOC_FILTERS, properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   const p = r.filePaths[0];
-  return withBackups(p, await fsp.readFile(p, 'utf8'));
+  const text = await fsp.readFile(p, 'utf8'); await remember(p);
+  return withBackups(p, text);
 });
 ipcMain.handle('file-read', async (_e, p) => {
-  try { return withBackups(p, await fsp.readFile(p, 'utf8')); } catch { return null; }
+  try { const text = await fsp.readFile(p, 'utf8'); await remember(p); return withBackups(p, text); } catch { return null; }
 });
 // path가 없거나 saveAs면 저장 대화상자를 띄움. 저장한 경로를 돌려줌(취소하면 null).
-ipcMain.handle('file-save', async (e, { path: p, text, saveAs, defaultName }) => {
+// 다른 쪽에서 바뀐 파일은 덮어쓰지 않고 CHANGED_OUTSIDE 오류 → 화면이 어떻게 할지 물어봄 (force면 그냥 씀)
+ipcMain.handle('file-save', async (e, { path: p, text, saveAs, defaultName, force }) => {
   if (!p || saveAs) {
-    const r = await dialog.showSaveDialog(winOf(e), { title: '다른 이름으로 저장', defaultPath: defaultName || '프레젠테이션.slides', filters: DOC_FILTERS });
+    const r = await dialog.showSaveDialog(winOf(e), { title: '다른 이름으로 저장', defaultPath: docDefault(defaultName || '프레젠테이션.slides'), filters: DOC_FILTERS });
     if (r.canceled || !r.filePath) return null;
-    p = r.filePath;
+    p = r.filePath; force = true;
   }
-  await writeAtomic(p, text, 'doc');
+  await queued(p, async () => {
+    if (!force && await changedOutside(p)) throw new Error(CHANGED);
+    await keepBackup(p, 'doc');
+    await durableWrite(p, text);
+    await remember(p);
+  });
   return p;
+});
+// 지금 열린 파일을 지켜봄: 다른 컴퓨터가 고친 게 드롭박스로 내려오면 화면에 알림
+let watching = null;
+ipcMain.handle('watch-file', (e, p) => {
+  if (watching) fs.unwatchFile(watching);
+  watching = p || null;
+  if (!p) return;
+  const wc = e.sender;
+  fs.watchFile(p, { interval: 2000 }, async () => {
+    if (await changedOutside(p) && !wc.isDestroyed()) wc.send('file-changed-outside', p);
+  });
+});
+ipcMain.handle('conflict-ask', async (e, { name, computer }) => {
+  if (HIDE) return testAnswer;   // 시험 창: 대화상자 대신 정해 둔 답
+  const r = await dialog.showMessageBox(winOf(e), {
+    type: 'warning', noLink: true, defaultId: 2, cancelId: 2, title: '슬라이드 메이커',
+    buttons: ['다른 쪽 것 불러오기', '내 것으로 덮어쓰기', '둘 다 남기기'],
+    message: `'${name}'이(가) ${computer ? `"${computer}" 컴퓨터에서` : '다른 곳에서'} 고쳐졌어요.`,
+    detail: '이 컴퓨터에도 아직 저장 안 된 고친 내용이 있어요.\n\n· 다른 쪽 것 불러오기: 이쪽 고친 내용은 Ctrl+Z로 되돌릴 수 있어요\n· 내 것으로 덮어쓰기: 다른 쪽에서 고친 내용이 사라져요 (예비본엔 남음)\n· 둘 다 남기기: 내 것을 "사본" 파일로 따로 저장하고 다른 쪽 것을 불러와요',
+  });
+  return ['theirs', 'mine', 'both'][r.response];
 });
 // 내보내기: testPath가 있으면 대화상자 없이 그 경로에 씀(시험용)
 async function askExportPath(e, defaultName, ext, label, testPath) {
@@ -316,15 +380,111 @@ ipcMain.on('save-sync', (e, { box, path: p, fileText, layouts }) => {
   try {
     const w = (f, d) => durableWriteSync(f, d);   // 꺼지기 직전에도 디스크에 끝까지 씀
     w(autosavePath(), box);
-    if (p && fileText) w(p, fileText);
-    if (layouts) w(layoutsPath(), layouts);
+    if (p && fileText && !changedOutsideSync(p)) { w(p, fileText); rememberSync(p); }   // 다른 쪽에서 바뀌었으면 파일은 두고 자동 보관본에만
+    if (layouts) { w(layoutsPath(), layouts); if (layoutsShared()) try { w(layoutsShared(), layouts); } catch {} }
     e.returnValue = true;
   } catch (err) { console.error(err); e.returnValue = false; }
 });
 // 슬라이드 템플릿 (새 슬라이드 모양, 사용자가 고친 것) — %APPDATA%\slidemaker\layouts.json
 const layoutsPath = () => path.join(app.getPath('userData'), 'layouts.json');
-ipcMain.handle('layouts-read', async () => { try { return await fsp.readFile(layoutsPath(), 'utf8'); } catch { return null; } });
-ipcMain.handle('layouts-write', async (_e, text) => { await writeAtomic(layoutsPath(), text); return true; });
+// 드롭박스가 있으면 드롭박스\슬라이드 메이커\설정\layouts.json을 두 컴퓨터가 같이 씀 (이 컴퓨터 것도 사본으로 남김)
+const layoutsShared = () => sharedDir && path.join(sharedDir, 'layouts.json');
+ipcMain.handle('layouts-read', async () => {
+  let local = null;
+  try { local = await fsp.readFile(layoutsPath(), 'utf8'); } catch {}
+  if (layoutsShared()) {
+    try { const t = await fsp.readFile(layoutsShared(), 'utf8'); if (goodJson(t)) return t; } catch {}
+    if (local) { try { await fsp.mkdir(sharedDir, { recursive: true }); await writeAtomic(layoutsShared(), local); } catch {} }   // 처음: 이 컴퓨터 템플릿을 올림
+  }
+  return local;
+});
+ipcMain.handle('layouts-write', async (_e, text) => {
+  await writeAtomic(layoutsPath(), text);
+  if (layoutsShared()) { await fsp.mkdir(sharedDir, { recursive: true }); await writeAtomic(layoutsShared(), text); }
+  return true;
+});
+// 글자 기본값 같은 설정 (드롭박스\슬라이드 메이커\설정\settings.json)
+ipcMain.handle('shared-settings-read', async () => { if (!sharedDir) return null; try { return await fsp.readFile(path.join(sharedDir, 'settings.json'), 'utf8'); } catch { return null; } });
+ipcMain.handle('shared-settings-write', async (_e, text) => { if (!sharedDir) return false; await fsp.mkdir(sharedDir, { recursive: true }); await writeAtomic(path.join(sharedDir, 'settings.json'), text); return true; });
+ipcMain.handle('sync-info', () => ({ on: !!SYNC, dir: SYNC, work: workDir, host: HOST }));
+
+// 지금 어느 컴퓨터가 어떤 파일을 열고 있는지 (설정\열린 파일\<컴퓨터 이름>.json, 1분마다 "살아 있음" 표시)
+// 컴퓨터마다 자기 파일만 써서 드롭박스 충돌이 안 남. 경로는 드롭박스 맨 위부터의 상대 경로로 비교(사용자 폴더 이름이 달라도 같은 파일)
+const openDir = () => sharedDir && path.join(sharedDir, '열린 파일');
+const relKey = (p) => {
+  if (!p || !SYNC_BASE) return null;
+  const r = path.relative(SYNC_BASE, path.resolve(p));
+  return r && !r.startsWith('..') && !path.isAbsolute(r) ? r.replace(/\\/g, '/').toLowerCase() : null;
+};
+let myOpen = null;
+function writePresence() {
+  if (!openDir()) return;
+  try { fs.mkdirSync(openDir(), { recursive: true }); fs.writeFileSync(path.join(openDir(), HOST + '.json'), JSON.stringify({ computer: HOST, at: Date.now(), files: myOpen ? [myOpen] : [] })); } catch {}
+}
+ipcMain.handle('presence-set', (_e, p) => { const k = relKey(p); if (k !== myOpen) { myOpen = k; writePresence(); } });
+ipcMain.handle('presence-check', async (_e, p) => {
+  const k = relKey(p), dir = openDir();
+  if (!k || !dir) return [];
+  const out = [];
+  for (const f of await fsp.readdir(dir).catch(() => [])) {
+    if (!f.endsWith('.json') || f === HOST + '.json') continue;
+    try {
+      const o = JSON.parse(await fsp.readFile(path.join(dir, f), 'utf8'));
+      const ago = Date.now() - o.at;
+      if (o.files?.includes(k) && ago < 5 * 60 * 1000) out.push({ computer: o.computer, ago });   // 5분 넘게 소식이 없으면 꺼진 걸로
+    } catch {}
+  }
+  return out;
+});
+
+// 앱 코드 업데이트: 드롭박스의 app-code.git과 맞춤 (켤 때·5분마다·드롭박스에 새 코드가 내려올 때)
+// 이 컴퓨터가 뒤처졌고 고치는 중인 파일이 없으면 받아서(fast-forward) → watchCode가 알아채고 앱이 스스로 새로워짐
+// 이 컴퓨터가 앞서 있으면(여기서 commit) 보냄. 양쪽이 따로 고쳤으면 건드리지 않음
+const ROOT = path.resolve(__dirname, '..', '..', '..');
+let GIT = null;
+function findGit() {
+  if (GIT) return GIT;
+  const c = ['git', path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'cmd', 'git.exe'), path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Git', 'cmd', 'git.exe')];
+  for (const g of c) { try { require('child_process').execFileSync(g, ['--version'], { windowsHide: true, stdio: 'ignore' }); return (GIT = g); } catch {} }
+  return null;
+}
+const git = (args) => new Promise((res, rej) => execFile(findGit(), ['-C', ROOT, ...args], { windowsHide: true, timeout: 120000 }, (err, out, eo) => (err ? rej(new Error(String(eo || err.message).trim())) : res(String(out).trim()))));
+let syncing = null, lastSync = null;
+async function codeSync() {
+  if (HIDE && process.env.SLIDEMAKER_CODE_SYNC !== '1') return { state: 'off' };   // 시험 창은 진짜 코드를 받지 않음
+  if (!fs.existsSync(path.join(ROOT, '.git')) || !findGit()) return { state: 'no-git' };
+  try { await git(['remote', 'get-url', 'dropbox']); } catch { return { state: 'no-remote' }; }
+  await git(['fetch', 'dropbox', '--quiet']);
+  const head = await git(['rev-parse', 'HEAD']);
+  const remote = await git(['rev-parse', '--verify', '--quiet', 'dropbox/main']).catch(() => '');
+  if (!remote) { await git(['push', '--quiet', 'dropbox', 'HEAD:main']); return { state: 'pushed' }; }
+  if (head === remote) return { state: 'same' };
+  const behind = +(await git(['rev-list', '--count', 'HEAD..dropbox/main']));
+  const ahead = +(await git(['rev-list', '--count', 'dropbox/main..HEAD']));
+  if (behind && !ahead) {
+    if (await git(['status', '--porcelain', '--untracked-files=no'])) return { state: 'busy' };   // 이 컴퓨터에서 코드를 고치는 중
+    await git(['merge', '--ff-only', '--quiet', 'dropbox/main']);
+    return { state: 'updated', n: behind };
+  }
+  if (ahead && !behind) { await git(['push', '--quiet', 'dropbox', 'HEAD:main']); return { state: 'pushed', n: ahead }; }
+  return { state: 'diverged' };
+}
+function runCodeSync() {
+  if (!syncing) syncing = codeSync().then((r) => { lastSync = { ...r, at: Date.now() }; return lastSync; })
+    .catch((err) => { console.warn('코드 맞추기 실패:', err.message); return (lastSync = { state: 'error', msg: err.message, at: Date.now() }); })
+    .finally(() => { syncing = null; });
+  return syncing;
+}
+ipcMain.handle('code-sync', () => runCodeSync());
+function startCodeSync() {
+  setTimeout(runCodeSync, 15000);
+  setInterval(runCodeSync, 5 * 60 * 1000);
+  // 드롭박스가 새 코드를 내려받으면 바로 (app-code.git\refs\heads가 바뀜)
+  git(['remote', 'get-url', 'dropbox']).then((u) => {
+    let t = null;
+    try { fs.watch(path.join(u, 'refs', 'heads'), () => { clearTimeout(t); t = setTimeout(runCodeSync, 5000); }); } catch {}
+  }).catch(() => {});
+}
 ipcMain.handle('autosave-write', async (_e, text) => { await writeAtomic(autosavePath(), text, 'autosave'); return true; });
 
 // 클립보드 (그림 붙여넣기용)
@@ -368,6 +528,9 @@ app.whenReady().then(() => {
   const flushAll = () => BrowserWindow.getAllWindows().forEach((w) => { if (!w.isDestroyed()) w.webContents.send('flush-now'); });
   powerMonitor.on('suspend', flushAll);
   powerMonitor.on('lock-screen', flushAll);
+  if (SYNC) { writePresence(); setInterval(writePresence, 60 * 1000); }
+  if (findGit()) startCodeSync();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('will-quit', () => { if (myOpen) { myOpen = null; writePresence(); } });   // 끌 때 "열려 있음" 표시를 지움
