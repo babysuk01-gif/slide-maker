@@ -190,9 +190,32 @@ ipcMain.handle('layouts-write', async (_e, text) => { await writeAtomic(layoutsP
 ipcMain.handle('autosave-write', async (_e, text) => { await writeAtomic(autosavePath(), text); return true; });
 
 // 클립보드 (그림 붙여넣기용)
+// 탐색기에서 복사한 파일 목록 (CF_HDROP) → 경로들. 그림 파일을 Ctrl+C 한 경우 (2026-12-15 사용자: 복사한 그림 붙이기)
+function clipboardFiles() {
+  try {
+    const buf = clipboard.readBuffer('CF_HDROP');
+    if (buf && buf.length > 20) {
+      const off = buf.readUInt32LE(0), wide = buf.readUInt32LE(16);
+      const s = wide ? buf.slice(off).toString('utf16le') : buf.slice(off).toString('latin1');
+      return s.split('\0').filter(Boolean);
+    }
+    const one = clipboard.readBuffer('FileNameW');
+    if (one && one.length) return [one.toString('utf16le').replace(/\0+$/, '')].filter(Boolean);
+  } catch {}
+  return [];
+}
+const IMG_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml' };
 ipcMain.handle('clipboard-read', () => {
   const img = clipboard.readImage();
-  return { text: clipboard.readText(), image: img.isEmpty() ? null : img.toDataURL() };
+  const files = [];
+  for (const f of clipboardFiles()) {
+    const mime = IMG_MIME[path.extname(f).toLowerCase()];
+    if (!mime) continue;
+    try { files.push(`data:${mime};base64,` + fs.readFileSync(f).toString('base64')); } catch {}
+    if (files.length >= 20) break;
+  }
+  // 그림 파일을 복사했으면 파일 내용 그대로 (움직이는 GIF도 살아 있게). 아니면 화면 그림.
+  return { text: clipboard.readText(), image: files.length || img.isEmpty() ? null : img.toDataURL(), files };
 });
 ipcMain.handle('clipboard-write', (_e, text) => { clipboard.writeText(text); return true; });
 

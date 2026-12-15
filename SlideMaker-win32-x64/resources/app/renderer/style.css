@@ -332,7 +332,7 @@ body.focus-mode .alt-bar .alt-add { color: rgba(255,255,255,.5); }
 .split-grip { width: 6px; flex: none; cursor: col-resize; margin: 0 1px 0 -6px; position: relative; z-index: 3; }
 .split-grip::after { content: ""; position: absolute; left: 2px; top: 40%; height: 46px; width: 2px; border-radius: 2px; background: var(--line-2); }
 .split-grip:hover::after, .split-grip.drag::after { background: var(--accent); top: 0; height: 100%; }
-.split-pane { width: 42%; min-width: 260px; flex: none; display: flex; flex-direction: column; background: var(--work); border-radius: 6px 6px 0 0; margin-right: 8px; min-height: 0; }
+.split-pane { width: 42%; min-width: 260px; max-width: 55%; flex: none; display: flex; flex-direction: column; background: var(--work); border-radius: 6px 6px 0 0; margin-right: 8px; min-height: 0; }
 .sp-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line-2); flex-wrap: wrap; }
 .sp-head select { height: 26px; max-width: 220px; border: 1px solid var(--line-2); border-radius: 4px; background: #fff; font: 12px "Malgun Gothic", sans-serif; padding: 0 4px; }
 .sp-head .grow { flex: 1; }

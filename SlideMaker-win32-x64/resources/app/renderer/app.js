@@ -1153,9 +1153,26 @@ async function copySel(cut) {
   await window.api.clipboardWrite(CLIP_MARK + JSON.stringify(data));
   if (cut) { if (data.slides) deleteSlide(); else deleteSel(); }
 }
+// 복사해 둔 그림(화면 캡처·웹 그림·탐색기에서 복사한 그림 파일)을 슬라이드에 붙이기. 붙였으면 true
+async function pasteImages(c) {
+  const imgs = c.files?.length ? c.files : c.image ? [c.image] : [];
+  if (!imgs.length) return false;
+  if (editing) finishEdit();
+  const n0 = S().elements.length;
+  for (let i = 0; i < imgs.length; i++) {
+    await insertImage(imgs[i], imgs.length > 1 ? { x: doc.w / 2 + (i - (imgs.length - 1) / 2) * 30, y: doc.h / 2 + (i - (imgs.length - 1) / 2) * 30 } : null);
+  }
+  const added = S().elements.slice(n0).map((e) => e.id);
+  if (added.length > 1) { sel = added; drawSelection(); updateRibbon(); }
+  return true;
+}
 async function paste() {
   const c = await window.api.clipboardRead();
-  if (editing) { restoreRange(); if (c.text && !c.text.startsWith(CLIP_MARK)) document.execCommand('insertText', false, c.text); return; }
+  if (editing) {
+    // 글 상자 안에서도 글자가 없고 그림만 있으면 그림을 슬라이드에 붙임
+    if (!c.text && await pasteImages(c)) return;
+    restoreRange(); if (c.text && !c.text.startsWith(CLIP_MARK)) document.execCommand('insertText', false, c.text); return;
+  }
   if (c.text && c.text.startsWith(CLIP_MARK)) {
     let data; try { data = JSON.parse(c.text.slice(CLIP_MARK.length)); } catch { return; }
     if (data.slides) {
@@ -1172,7 +1189,8 @@ async function paste() {
     });
     return;
   }
-  if (c.image) return insertImage(c.image);
+  if (await pasteImages(c)) return;
+  if (!c.text) { toast('붙여넣을 내용이 없어요 (그림·글자를 먼저 복사해 주세요)'); return; }
   if (c.text) {
     const el = newTextBox(doc.w * 0.2, doc.h * 0.4, doc.w * 0.6, 40);
     el.html = c.text.split(/\r?\n/).map((l) => `<div>${esc(l) || '<br>'}</div>`).join('');
@@ -2242,6 +2260,7 @@ function setupEvents() {
     if (!editing) return;
     e.preventDefault();
     const t = e.clipboardData.getData('text/plain');
+    if (!t) { window.api.clipboardRead().then(pasteImages); return; }   // 글자 없이 그림만 복사돼 있으면 그림으로
     if (t && !t.startsWith(CLIP_MARK)) document.execCommand('insertText', false, t);
   });
 
@@ -2427,5 +2446,5 @@ window.SM = {
   exportPptx, exportPdf, buildPptx: () => buildPptx(doc, docName()),
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
   loadDoc, setView, setFocusMode, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
-  setSplit, splitT: () => splitT, newAlt, switchAlt,
+  setSplit, splitT: () => splitT, newAlt, switchAlt, pasteImages,
 };
