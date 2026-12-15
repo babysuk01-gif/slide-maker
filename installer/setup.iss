@@ -34,7 +34,8 @@ Name: "startmenu"; Description: "시작 메뉴에 넣기"
 
 [Files]
 Source: "{#Src}\SlideMaker-win32-x64\*"; DestDir: "{app}\SlideMaker-win32-x64"; Excludes: "*.tmp-*"; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "{#Src}\.git\*"; DestDir: "{app}\.git"; Flags: recursesubdirs createallsubdirs ignoreversion
+; git이 저장한 파일은 읽기 전용 → 다시 설치할 때 덮어쓰고, 지울 때도 지우게
+Source: "{#Src}\.git\*"; DestDir: "{app}\.git"; Flags: recursesubdirs createallsubdirs ignoreversion overwritereadonly uninsremovereadonly
 Source: "{#Src}\.gitignore"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Src}\CLAUDE.md"; DestDir: "{app}"; Flags: ignoreversion
 ; installer 폴더도 git 기록과 같게 넣음 (빠지면 "고치는 중"으로 보여 업데이트를 안 받음)
