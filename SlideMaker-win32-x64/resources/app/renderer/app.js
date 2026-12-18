@@ -2881,7 +2881,19 @@ function setupEvents() {
   grip.addEventListener('dblclick', () => { thumbsW = 220; localStorage.setItem('thumbsW', thumbsW); applyThumbsW(); renderThumbs(); applyZoom(); drawSelection(); });
   applyThumbsW();
   // 목록 폭이 바뀌면(창 크기·스크롤 막대) 미리 보기를 다시 맞춤
-  new ResizeObserver(() => { if (thumbWidth() !== lastTW) renderThumbs(); }).observe(th);
+  // 단, 다시 그린 결과로 또 폭이 바뀌는 되풀이는 막음(1초에 3번 넘으면 그만) — 카드 접을 때 깜빡이며 버벅이던 문제 (2026-12-18)
+  let roTimer = null, roHits = [];
+  new ResizeObserver(() => {
+    cancelAnimationFrame(roTimer);
+    roTimer = requestAnimationFrame(() => {
+      if (thumbWidth() === lastTW) return;
+      const now = Date.now();
+      roHits = roHits.filter((x) => now - x < 1000);
+      if (roHits.length >= 3) return;
+      roHits.push(now);
+      renderThumbs();
+    });
+  }).observe(th);
 
   // 노트
   let notesUndo = false;

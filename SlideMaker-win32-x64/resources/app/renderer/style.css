@@ -108,7 +108,8 @@ button.sm.color-btn span { margin-top: -5px; font-weight: 600; }
 
 /* 작업 영역 */
 .workspace { flex: 1; display: flex; min-height: 0; margin-top: 6px; }
-.thumbs { width: var(--thumbsW, 220px); flex: none; overflow-y: auto; overflow-x: hidden; padding: 6px 10px 30px 4px; outline: none; }
+.thumbs { width: var(--thumbsW, 220px); flex: none; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; padding: 6px 10px 30px 4px; outline: none; }
+/* scrollbar-gutter: 스크롤 막대 자리를 늘 비워 둠 → 카드를 접고 펼 때 막대가 생겼다 없어지며 폭이 바뀌어 계속 다시 그려지던 문제 막음 (2026-12-18) */
 .thumb { display: flex; gap: 4px; margin-bottom: 12px; align-items: flex-start; }
 .thumb .tnum { width: 20px; text-align: right; color: var(--muted); font-size: 11px; padding-top: 2px; flex: none; }
 .thumb .tnum .hid { display: block; font-size: 9px; color: var(--accent); }
