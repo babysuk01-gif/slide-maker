@@ -439,3 +439,14 @@ body.focus-mode .alt-bar .alt-add { color: rgba(255,255,255,.5); }
 .workspace.sorter .thumbs { align-items: flex-start; }
 .thumb.stack-top .tnum .hid { color: var(--muted); }
 .workspace.sorter .thumb.stack-top .tnum .hid { display: inline; }
+
+/* 카드 제목 */
+.card-head { padding: 4px 6px 4px 7px; }
+.card-head .ch-txt { display: flex; flex-direction: column; line-height: 1.25; }
+.card-head .ch-name { font-size: 12px; color: #6b5224; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-head .ch-name.auto { font-weight: 600; }
+.card-head small { margin: 0; font-size: 10px; }
+.card-head .ch-edit { border: 0; background: none; padding: 0 3px; font-size: 12px; color: #a88d5c; opacity: 0; }
+.card-head:hover .ch-edit { opacity: 1; }
+.card-head .ch-edit:hover { color: #6b5224; background: none; }
+.workspace.sorter .card-stack:not(.open) .card-head { max-width: 100%; }

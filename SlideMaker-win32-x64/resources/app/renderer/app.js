@@ -320,6 +320,25 @@ function cardRuns() {   // [{card, start, end}] — card가 없거나 1장이면
   return out;
 }
 const runOf = (i) => cardRuns().find((r) => i >= r.start && i <= r.end);
+// 카드 제목 (2026-12-18 사용자: 카드마다 제목이 보이게): 직접 지은 이름(doc.cards[id].name)이 있으면 그것, 없으면 첫 장의 제목 글
+function slideTitleText(sl) {
+  const t = (sl.elements || []).find((e) => e.role === 'title' && !isEmptyHtml(e.html)) || (sl.elements || []).find((e) => e.html && !isEmptyHtml(e.html));
+  return t ? t.html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim() : '';
+}
+const cardName = (id) => doc.cards?.[id]?.name || '';
+const cardTitle = (r) => cardName(r.card) || slideTitleText(doc.slides[r.start]) || '제목 없는 카드';
+async function renameCard(id) {
+  const r = cardRuns().find((x) => x.card === id);
+  if (!r) return;
+  const v = await askText('카드 제목 (비우면 첫 장 제목을 씀)', cardName(id) || slideTitleText(doc.slides[r.start]));
+  if (v == null) return;
+  const name = v.trim();
+  change(() => {
+    doc.cards = doc.cards || {};
+    if (name && name !== slideTitleText(doc.slides[r.start])) doc.cards[id] = { ...(doc.cards[id] || {}), name };
+    else delete doc.cards[id];
+  });
+}
 function thumbEl(i) { return $('thumbs').querySelector(`.thumb[data-i="${i}"]`); }
 function renderThumbs() {
   clearTimeout(thumbTimer);
@@ -334,8 +353,9 @@ function renderThumbs() {
     st.dataset.card = r.card;
     const head = document.createElement('div');
     head.className = 'card-head';
-    head.innerHTML = `<span class="ch-ic">🗂</span><span class="ch-txt">카드 ${n}장 <small>${r.start + 1}–${r.end + 1}</small></span><span class="ch-tog">${open ? '접기 ▴' : '펼치기 ▾'}</span>`;
-    head.title = open ? '카드 접기 (한 장처럼 겹쳐 보기)' : '카드 펼치기 (안에 든 슬라이드 다 보기)';
+    const title = cardTitle(r);
+    head.innerHTML = `<span class="ch-ic">🗂</span><span class="ch-txt"><b class="ch-name${cardName(r.card) ? '' : ' auto'}">${esc(title)}</b><small>${n}장 · ${r.start + 1}–${r.end + 1}</small></span><button class="ch-edit" title="카드 제목 바꾸기">✎</button><span class="ch-tog">${open ? '▴' : '▾'}</span>`;
+    head.title = `${title}\n누르면 ${open ? '접기 (한 장처럼 겹쳐 보기)' : '펼치기 (안에 든 슬라이드 다 보기)'} · ✎ 제목 바꾸기`;
     st.appendChild(head);
     if (open) for (let i = r.start; i <= r.end; i++) st.appendChild(makeThumb(doc.slides[i], i));
     else {
@@ -1714,6 +1734,7 @@ function slideMenu(x, y) {
     p.appendChild(sub('🗂 카드 (여러 장 묶기)', (q) => {
       q.appendChild(mi(rc.card ? '아래 슬라이드도 이 카드에 넣기' : '아래 슬라이드와 한 카드로 묶기', cardJoinNext));
       if (rc.card) {
+        q.appendChild(mi('카드 제목 바꾸기…', () => renameCard(rc.card)));
         q.appendChild(mi(openCards.has(rc.card) ? '카드 접기' : '카드 펼치기', () => toggleCard(rc.card)));
         q.appendChild(mi('이 슬라이드만 카드에서 빼기', cardTakeOut));
         q.appendChild(mi('카드 풀기 (묶음만 없앰)', cardUngroup));
@@ -2802,8 +2823,9 @@ function setupEvents() {
   let dragFrom = null;
   th.addEventListener('mousedown', (e) => {
     focusArea = 'thumbs';
+    if (e.target.closest('.ch-edit')) { e.preventDefault(); renameCard(e.target.closest('.card-stack').dataset.card); return; }
     const hd = e.target.closest('.card-head');
-    if (hd) { e.preventDefault(); toggleCard(hd.parentElement.dataset.card); return; }
+    if (hd) { e.preventDefault(); if (e.button === 0) toggleCard(hd.parentElement.dataset.card); return; }
     const t = e.target.closest('.thumb');
     if (t && +t.dataset.i !== cur) goSlide(+t.dataset.i);
     else if (t) { if (editing) finishEdit(); sel = []; drawSelection(); updateRibbon(); }
@@ -2811,6 +2833,8 @@ function setupEvents() {
   th.addEventListener('dblclick', (e) => { if (view === 'sorter' && e.target.closest('.thumb')) setView('normal'); });
   th.addEventListener('contextmenu', (e) => {
     e.preventDefault(); focusArea = 'thumbs';
+    const hd = e.target.closest('.card-head');
+    if (hd) { const id = hd.parentElement.dataset.card; openPopup(null, (p) => { p.appendChild(mi('카드 제목 바꾸기…', () => renameCard(id))); p.appendChild(mi(openCards.has(id) ? '카드 접기' : '카드 펼치기', () => toggleCard(id))); }, { x: e.clientX, y: e.clientY }); return; }
     if (e.target.closest('.thumb')) slideMenu(e.clientX, e.clientY);
     else openPopup(null, (p) => { p.appendChild(mi('새 슬라이드', () => addSlide())); p.appendChild(mi('붙여넣기', paste)); }, { x: e.clientX, y: e.clientY });
   });
@@ -3003,5 +3027,5 @@ window.SM = {
   exportPptx, exportPdf, buildPptx: () => buildPptx(doc, docName()),
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
   loadDoc, setView, setFocusMode, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
-  setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, addFolder, newFileIn, renderFolders, folders: () => folderCache, cardJoinNext, cardTakeOut, cardUngroup, toggleCard, dropIntoCard, moveSlide, zoomThumbs, thumbWidth, newAlt, switchAlt, pasteImages, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
+  setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, addFolder, newFileIn, renderFolders, folders: () => folderCache, cardJoinNext, cardTakeOut, cardUngroup, toggleCard, renameCard, dropIntoCard, moveSlide, zoomThumbs, thumbWidth, newAlt, switchAlt, pasteImages, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
 };
