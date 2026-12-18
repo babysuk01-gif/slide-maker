@@ -1,23 +1,5 @@
 // 슬라이드 메이커 — 내보내기 (PowerPoint .pptx, PDF용 인쇄 화면)
-import { renderSlide, slideBg, textColor, fontOf, fillOf, strokeOf, isLine, isEmptyHtml, tableColors, flowEl, flowPages, renderElement, FLOW_MT, FLOW_MB } from './render.js';
-// 원고 글을 쪽마다 나눈 HTML (맨 위 줄 단위 문단이 시작하는 쪽에 넣음, pptx용)
-function flowPageHtml(doc, s) {
-  const el = flowEl(s), pages = flowPages(doc, s);
-  if (pages.length < 2) return [el.html];
-  const host = document.createElement('div');
-  host.style.cssText = `position:fixed;left:-99999px;top:0;width:${doc.w}px;visibility:hidden`;
-  const n = renderElement(doc, el, {});
-  host.appendChild(n); document.body.appendChild(host);
-  const base = n.getBoundingClientRect().top;
-  const out = pages.map(() => []);
-  for (const ch of n.querySelector('.txt-inner').children) {
-    const top = ch.getBoundingClientRect().top - base;
-    let k = 0; while (k + 1 < pages.length && pages[k + 1][0] <= top + 1) k++;
-    out[k].push(ch.outerHTML);
-  }
-  host.remove();
-  return out.map((a) => a.join(''));
-}
+import { renderSlide, slideBg, textColor, fontOf, fillOf, strokeOf, isLine, isEmptyHtml, tableColors, flowEl, flowPageCount } from './render.js';
 
 const hex = (c) => (c || '#000000').replace('#', '').toUpperCase();
 const IN = 72; // 1단위 = 1pt = 1/72인치
@@ -120,17 +102,7 @@ export async function buildPptx(doc, title) {
   pptx.layout = 'SM';
   pptx.title = title || '프레젠테이션';
   pptx.author = '슬라이드 메이커';
-  // 원고가 여러 쪽이면 쪽마다 슬라이드 한 장 (다음 쪽은 원고 글만)
-  const items = [];
-  for (const s of doc.slides) {
-    const fe = flowEl(s);
-    const parts = fe ? flowPageHtml(doc, s) : null;
-    if (!parts || parts.length < 2) { items.push(s); continue; }
-    parts.forEach((html, k) => {
-      const body = { ...fe, html, ...(k ? { y: FLOW_MT } : {}), h: doc.h - FLOW_MB - (k ? FLOW_MT : fe.y) };
-      items.push({ ...s, notes: k ? '' : s.notes, elements: k ? [body] : s.elements.map((e) => (e === fe ? body : e)) });
-    });
-  }
+  const items = doc.slides;   // (pptx 내보내기는 2026-12-18부터 메뉴에서 뺌, 코드만 남김)
   for (const s of items) {
     const sl = pptx.addSlide();
     sl.background = { color: hex(slideBg(doc, s)) };
@@ -194,7 +166,7 @@ export function fillPrintArea(doc, area) {
   st.textContent = `@page { size: ${doc.w}px ${doc.h}px; margin: 0; }`;
   for (const s of doc.slides) {
     if (s.hidden) continue;
-    const n = flowEl(s) ? flowPages(doc, s).length : 1;   // 원고는 쪽마다 한 장
+    const n = flowPageCount(doc, s);   // 원고는 쪽마다 한 장
     for (let k = 0; k < n; k++) {
       const page = document.createElement('div');
       page.className = 'print-page';

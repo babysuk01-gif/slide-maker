@@ -232,78 +232,142 @@ export function renderSlide(doc, s, opts = {}) {
   d.style.width = doc.w + 'px';
   d.style.height = doc.h + 'px';
   d.style.background = slideBg(doc, s);
-  // 원고 쪽 나누기: opts.page = 몇 번째 쪽(0부터). 첫 쪽은 다른 개체도, 다음 쪽부터는 원고 글만
+  // 원고 쪽: opts.page = 몇 번째 쪽(0부터). 편집 화면처럼 쪽을 세로로 이어 붙인 큰 판에서 그 쪽만 잘라 보여 줌
   const fe = opts.page != null ? flowEl(s) : null;
-  const pages = fe ? flowPages(doc, s) : null;
-  const pg = pages ? Math.min(opts.page, pages.length - 1) : 0;
+  if (fe) {
+    const lay = flowLayout(doc, s), stride = doc.h + PAGE_GAP;
+    d.style.overflow = 'hidden';
+    const tall = document.createElement('div');
+    tall.style.cssText = `position:absolute;left:0;top:${-opts.page * stride}px;width:${doc.w}px;height:${lay.pages * stride}px`;
+    for (const el of s.elements) {
+      if (el.ph && isEmptyHtml(el.html) && !opts.showPlaceholders) continue;
+      const n = renderElement(doc, el, { editor: opts.showPlaceholders, index: opts.index });
+      if (el === fe) { const inner = n.querySelector('.txt-inner'); if (inner) inner.innerHTML = lay.html; n.style.height = 'auto'; }
+      tall.appendChild(n);
+    }
+    d.appendChild(tall);
+    return d;
+  }
   for (const el of s.elements) {
     if (el.ph && isEmptyHtml(el.html) && !opts.showPlaceholders) continue;
-    if (pages && pg > 0 && el !== fe) continue;
-    const n = renderElement(doc, el, { editor: opts.showPlaceholders, index: opts.index });
-    if (pages && el === fe) clipFlow(n, el, pages[pg], pg === 0 ? el.y : FLOW_MT);
-    d.appendChild(n);
+    d.appendChild(renderElement(doc, el, { editor: opts.showPlaceholders, index: opts.index }));
   }
   return d;
 }
 
-// ---------- 원고 (2026-12-18 사용자: 글상자 대신 원고지처럼 바로 쓰기, 넘치면 아래로 다음 쪽) ----------
-// 슬라이드 안 flow:true 글이 원고 본문. 글이 쪽을 넘으면 줄 사이에서 끊어 다음 쪽으로 (쇼·PDF·pptx는 쪽마다 따로, 편집 화면은 아래로 이어서)
-export const FLOW_MT = 40, FLOW_MB = 36;   // 다음 쪽 위 여백, 모든 쪽 아래 여백
+// ---------- 원고 (2026-12-18 사용자: 글상자 대신 원고처럼 바로 쓰기, 넘치면 밑에 다음 쪽 — 한글처럼) ----------
+// 슬라이드 안 flow:true 글이 원고 본문. 쪽은 세로로 이어 붙임: k쪽은 y = k × (doc.h + PAGE_GAP)부터.
+// 쪽이 넘치는 줄 앞에 '쪽 넘김 칸'(.pg-gap, 저장 안 함)을 넣어 그 줄을 다음 쪽 위 여백 자리로 밀어냄. Ctrl+Enter = 쪽 나눔 표시(.pb, 저장됨).
+export const FLOW_MT = 40, FLOW_MB = 36, PAGE_GAP = 28;
 export const flowEl = (s) => s?.elements?.find((e) => e.flow && e.type === 'text') || null;
-// 글이 든 노드에서 줄 위치 [{top,bottom}] (노드 맨 위 = 0, 슬라이드 단위)
-export function measureLines(node, scale = 1) {
-  const base = node.getBoundingClientRect();
-  const rects = [];
+export const stripGaps = (html) => (html || '').replace(/<span class="pg-gap"[^>]*><\/span>/g, '');
+// 글 조각(글자 줄 조각·줄바꿈·표·그림·쪽 나눔)을 문서 순서대로
+function lineItems(node, scale) {
+  const base = node.getBoundingClientRect().top;
   const inner = node.querySelector('.txt-inner') || node;
-  const tw = document.createTreeWalker(inner, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  const items = [];
   const rg = document.createRange();
-  for (let n = tw.nextNode(); n; n = tw.nextNode()) {
-    if (n.nodeType === 3) { if (!n.nodeValue.trim()) continue; rg.selectNodeContents(n); rects.push(...rg.getClientRects()); }
-    else if (n.tagName === 'BR' || n.tagName === 'IMG' || n.tagName === 'TR' || n.tagName === 'HR') rects.push(n.getBoundingClientRect());
-  }
-  const ls = rects.filter((r) => r.height > 0).map((r) => ({ top: (r.top - base.top) / scale, bottom: (r.bottom - base.top) / scale })).sort((a, b) => a.top - b.top);
-  const out = [];
-  for (const r of ls) {
-    const last = out[out.length - 1];
-    if (last && r.top < last.bottom - Math.min(4, (last.bottom - last.top) / 2)) last.bottom = Math.max(last.bottom, r.bottom);
-    else out.push({ ...r });
-  }
-  return out;
+  const walk = (p) => {
+    for (const n of p.childNodes) {
+      if (n.nodeType === 3) {
+        if (!n.nodeValue.replace(/[\s\u200b]/g, '')) continue;
+        rg.selectNodeContents(n);
+        [...rg.getClientRects()].filter((r) => r.height > 0).forEach((r, i) => items.push({ top: (r.top - base) / scale, bottom: (r.bottom - base) / scale, node: n, frag: i, rtop: r.top }));
+      } else if (n.nodeType === 1) {
+        if (n.classList.contains('pg-gap')) continue;
+        if (n.classList.contains('pb')) { items.push({ pb: true, node: n }); continue; }
+        if (/^(TABLE|IMG|BR|HR)$/.test(n.tagName)) {
+          const r = n.getBoundingClientRect();
+          if (n.tagName === 'BR' && r.height === 0) continue;
+          items.push({ top: (r.top - base) / scale, bottom: (r.bottom - base) / scale, node: n, el: true });
+          continue;
+        }
+        walk(n);
+      }
+    }
+  };
+  walk(inner);
+  return items;
 }
-// 줄 위치로 쪽 나누기 → 쪽마다 [시작, 끝) (글 상자 안 위치). 마지막 쪽 끝은 Infinity
-export function pagesFromLines(doc, el, lines) {
-  const pages = [];
-  let start = 0, end = doc.h - FLOW_MB - el.y;
-  const room = doc.h - FLOW_MB - FLOW_MT;
-  for (const ln of lines) {
-    if (ln.bottom <= end + 0.5 || ln.top <= start + 0.5) continue;
-    pages.push([start, ln.top]);
-    start = ln.top; end = start + room;
+function groupLines(items) {
+  const lines = [];
+  let forced = false;
+  for (const it of items) {
+    if (it.pb) { forced = true; continue; }
+    const last = lines[lines.length - 1];
+    if (last && !forced && it.top < last.bottom - Math.min(4, (last.bottom - last.top) / 2)) { last.bottom = Math.max(last.bottom, it.bottom); continue; }
+    lines.push({ top: it.top, bottom: it.bottom, first: it, forced });
+    forced = false;
   }
-  pages.push([start, Infinity]);
-  return pages;
+  return lines;
 }
+export const measureLines = (node, scale = 1) => groupLines(lineItems(node, scale)).map(({ top, bottom }) => ({ top, bottom }));
+// 줄 맨 앞에 쪽 넘김 칸 넣기 (글 조각 중간 줄이면 그 줄 첫 글자를 찾아 나눔)
+function insertGap(line, h) {
+  const it = line.first;
+  const sp = document.createElement('span');
+  sp.className = 'pg-gap'; sp.contentEditable = 'false';
+  sp.style.cssText = `display:inline-block;width:100%;height:${h}px;vertical-align:top`;
+  if (it.el) { it.node.before(sp); return sp; }
+  let node = it.node;
+  if (it.frag > 0) {
+    const rg = document.createRange();
+    let lo = 0, hi = node.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      rg.setStart(node, mid); rg.setEnd(node, mid + 1);
+      const rs = rg.getClientRects();
+      const t = rs.length ? rs[rs.length - 1].top : -1e9;
+      if (t >= it.rtop - 1) hi = mid; else lo = mid + 1;
+    }
+    if (lo > 0) node = node.splitText(lo);
+  }
+  node.before(sp);
+  return sp;
+}
+// 원고 노드(그려진 것)에 쪽 넘김 칸을 다시 넣고 쪽 수를 돌려줌. scale = 화면 배율
+export function layoutFlow(doc, el, node, scale = 1) {
+  const inner = node.querySelector('.txt-inner') || node;
+  inner.querySelectorAll('.pg-gap').forEach((n) => n.remove());
+  const stride = doc.h + PAGE_GAP;
+  let page = 0;
+  for (let guard = 0; guard < 400; guard++) {
+    const startTop = page === 0 ? 0 : page * stride + FLOW_MT - el.y;
+    const limit = page * stride + doc.h - FLOW_MB - el.y;
+    const L = groupLines(lineItems(node, scale)).find((ln) => ln.top > startTop + 1 && (ln.bottom > limit + 0.5 || ln.forced));
+    if (!L) break;
+    page++;
+    const target = page * stride + FLOW_MT - el.y;
+    const sp = insertGap(L, Math.max(1, target - L.top));
+    const got = (sp.getBoundingClientRect().bottom - node.getBoundingClientRect().top) / scale;
+    if (Math.abs(target - got) > 0.5) sp.style.height = Math.max(1, parseFloat(sp.style.height) + target - got) + 'px';
+  }
+  return page + 1;
+}
+// 쇼·PDF·목록 그림용: 몰래 그려 쪽 넘김 칸을 넣은 HTML과 쪽 수 (캐시)
 const flowCache = new Map();
-export function flowPages(doc, s) {
+export function flowLayout(doc, s) {
   const el = flowEl(s);
-  if (!el) return [[0, Infinity]];
+  if (!el) return { pages: 1, html: '' };
   const key = doc.w + 'x' + doc.h + '|' + (doc.theme || '') + '|' + JSON.stringify(el);
   if (flowCache.has(key)) return flowCache.get(key);
   const host = document.createElement('div');
-  host.style.cssText = `position:fixed;left:-99999px;top:0;width:${doc.w}px;height:${doc.h}px;visibility:hidden;contain:layout`;
+  host.style.cssText = `position:fixed;left:-99999px;top:0;width:${doc.w}px;height:${doc.h}px;visibility:hidden`;
   const n = renderElement(doc, el, {});
+  n.style.height = 'auto';
   host.appendChild(n); document.body.appendChild(host);
-  const pages = pagesFromLines(doc, el, measureLines(n, 1));
+  const pages = layoutFlow(doc, el, n, 1);
+  const out = { pages, html: n.querySelector('.txt-inner').innerHTML };
   host.remove();
-  if (flowCache.size > 200) flowCache.clear();
-  flowCache.set(key, pages);
-  return pages;
+  if (flowCache.size > 300) flowCache.clear();
+  flowCache.set(key, out);
+  return out;
 }
-export const flowPageCount = (doc, s) => (flowEl(s) ? flowPages(doc, s).length : 1);
-// 원고 노드를 한 쪽 분량만 보이게: 글 상자 안 [a,b) 부분을 슬라이드 top 위치에
-function clipFlow(n, el, [a, b], top) {
-  n.style.top = top - a + 'px';
-  const H = Math.max(el.h, b === Infinity ? 0 : b);
-  n.style.height = H + 'px';
-  n.style.clipPath = `inset(${Math.max(0, a)}px -40px ${b === Infinity ? -4000 : H - b}px -40px)`;
+// 쪽 수: 원고 글 + 다음 쪽 자리에 옮겨 둔 그림·표
+export function flowPageCount(doc, s) {
+  if (!flowEl(s)) return 1;
+  const stride = doc.h + PAGE_GAP;
+  let n = flowLayout(doc, s).pages;
+  for (const e of s.elements) if (!e.flow) n = Math.max(n, Math.floor((e.y + Math.min(e.h, 20)) / stride) + 1);
+  return n;
 }

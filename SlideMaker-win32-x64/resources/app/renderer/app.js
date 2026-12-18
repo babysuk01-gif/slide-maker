@@ -2,9 +2,9 @@
 import {
   THEMES, FONTS, SHAPES, theme, isLine, renderElement, renderSlide, applyElStyles, isEmptyHtml, shapePath, shade,
   fontOf, textColor, fillOf, strokeOf, slideBg, esc,
-  flowEl, flowPages, flowPageCount, measureLines, pagesFromLines, FLOW_MT, FLOW_MB,
+  flowEl, flowLayout, flowPageCount, layoutFlow, stripGaps, FLOW_MT, FLOW_MB, PAGE_GAP,
 } from './render.js';
-import { buildPptx, fillPrintArea, htmlToParagraphs } from './export.js';
+import { fillPrintArea, htmlToParagraphs } from './export.js';
 
 const $ = (id) => document.getElementById(id);
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -131,7 +131,8 @@ function makeSlide(d, id) {
 }
 function newDocObj(themeId = 'basic', w = 960, h = 540) {
   const d = { v: 1, w, h, theme: themeId, slides: [] };
-  d.slides.push(makeSlide(d, templates.slides[0].id));
+  ensureManuscript();
+  d.slides.push(makeSlide(d, 'manuscript'));   // 새 문서 첫 장도 원고 (2026-12-18)
   return d;
 }
 
@@ -212,32 +213,107 @@ function renderStage() {
   drawSelection();
 }
 
-// 원고 편집 화면: 글이 쪽을 넘으면 슬라이드를 아래로 늘리고, 쪽이 바뀌는 줄 사이에 점선 + "2쪽" 표시
+// 원고 편집 화면: 쪽을 한글처럼 세로로 한 장씩 이어 붙임 (쪽 사이는 회색 틈). 글이 넘치면 그 줄부터 다음 쪽 위로
 let stageH = 0, flowRaf = 0;
 function updateFlowEditor() {
   const sl = $('slide');
   let pl = $('pageLayer');
-  if (!pl) { pl = document.createElement('div'); pl.id = 'pageLayer'; pl.className = 'page-layer'; $('elLayer').after(pl); }
+  if (!pl) { pl = document.createElement('div'); pl.id = 'pageLayer'; pl.className = 'page-layer'; $('elLayer').before(pl); }
   pl.replaceChildren();
   let H = doc.h;
   const fe = !tplMode && flowEl(S());
   const n = fe && nodeOf(fe.id);
   if (n) {
-    const lines = measureLines(n, zoom);
-    const pages = pagesFromLines(doc, fe, lines);
-    const bottom = lines.length ? lines[lines.length - 1].bottom : 0;
-    H = Math.max(doc.h, Math.ceil(fe.y + Math.max(fe.h, bottom) + FLOW_MB));
-    pages.slice(1).forEach(([a], k) => {
+    const stride = doc.h + PAGE_GAP;
+    let pages = layoutFlow(doc, fe, n, zoom);
+    for (const e of S().elements) if (!e.flow) pages = Math.max(pages, Math.floor((e.y + Math.min(e.h, 20)) / stride) + 1);
+    H = pages * stride - PAGE_GAP;
+    const bg = slideBg(doc, S());
+    for (let k = 0; k < pages; k++) {
       const d = document.createElement('div');
-      d.className = 'page-break'; d.style.top = fe.y + a - 3 + 'px';
-      d.innerHTML = `<span>${k + 2}쪽</span>`;
+      d.className = 'page-sheet'; d.style.top = k * stride + 'px'; d.style.height = doc.h + 'px'; d.style.background = bg;
+      if (pages > 1) d.innerHTML = `<span class="page-no">${k + 1} / ${pages}</span>`;
       pl.appendChild(d);
-    });
-    sl.dataset.pages = pages.length;
-  } else delete sl.dataset.pages;
+    }
+    sl.classList.add('paged'); sl.style.background = 'transparent';
+    sl.dataset.pages = pages;
+  } else { sl.classList.remove('paged'); delete sl.dataset.pages; }
   sl.style.height = H + 'px';
   if (H !== stageH) { stageH = H; applyZoom(); }
   $('stageWrap').classList.toggle('tall', H > doc.h);
+}
+// ---------- 원고 안 표 옮기기 (2026-12-18 사용자: 표를 넣으면 옮길 수 있게) ----------
+// 표에 마우스를 올리면 왼쪽 위에 '⠿ 옮기기' 손잡이 → 끌어서 문단 사이에 놓음. ✕ = 표 지우기
+const flowBlocks = (inner) => [...inner.children].filter((c) => !c.classList.contains('pg-gap'));
+function moveFlowTable(from, to) {   // 원고 맨 위 덩어리 번호: from을 to 앞으로 (to = 개수면 맨 끝)
+  const fe = flowEl(S());
+  if (!fe || to === from || to === from + 1) return;
+  if (editing) finishEdit(true);
+  change(() => {
+    const d = document.createElement('div'); d.innerHTML = fe.html;
+    const kids = [...d.children], t = kids[from];
+    if (!t) return;
+    if (to >= kids.length) d.appendChild(t); else d.insertBefore(t, kids[to]);
+    fe.html = d.innerHTML;
+  });
+  toast('표를 옮겼어요');
+}
+function deleteFlowBlock(i) {
+  const fe = flowEl(S());
+  if (!fe) return;
+  if (editing) finishEdit(true);
+  change(() => { const d = document.createElement('div'); d.innerHTML = fe.html; d.children[i]?.remove(); fe.html = d.innerHTML || '<div><br></div>'; });
+}
+function setupTableGrip() {
+  const wrap = $('stageWrap');
+  const grip = document.createElement('div');
+  grip.id = 'tblGrip'; grip.className = 'tbl-grip hidden';
+  grip.innerHTML = '<button class="tg-move" title="끌어서 표를 다른 문단 사이로 옮기기">⠿</button><button class="tg-del" title="이 표 지우기">✕</button>';
+  const drop = document.createElement('div'); drop.className = 'tbl-drop hidden';
+  wrap.append(grip, drop);
+  let cur = null, hideT = 0, drag = null;
+  const blockOf = (t) => { const inner = t.closest('.txt-inner'); let b = t; while (b.parentNode !== inner) b = b.parentNode; return { inner, b }; };
+  const place = () => {
+    const wr = wrap.getBoundingClientRect(), r = cur.getBoundingClientRect();
+    grip.style.left = r.left - wr.left + wrap.scrollLeft - 30 + 'px';   // 표 왼쪽 여백에 (글을 가리지 않게)
+    grip.style.top = r.top - wr.top + wrap.scrollTop + 'px';
+    grip.classList.remove('hidden');
+  };
+  wrap.addEventListener('mousemove', (e) => {
+    if (drag) return;
+    const t = !tplMode && e.target.closest?.('.el.flow table');
+    if (t) { clearTimeout(hideT); cur = t; place(); }
+    else if (!e.target.closest?.('#tblGrip') && cur) { clearTimeout(hideT); hideT = setTimeout(() => { if (!drag) { grip.classList.add('hidden'); cur = null; } }, 500); }
+  });
+  wrap.addEventListener('scroll', () => { if (cur && !drag) place(); });
+  grip.addEventListener('mousedown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (!cur) return;
+    const { inner, b } = blockOf(cur);
+    const from = flowBlocks(inner).indexOf(b);
+    if (e.target.closest('.tg-del')) { grip.classList.add('hidden'); cur = null; deleteFlowBlock(from); return; }
+    drag = { inner, from, to: from };
+    cur.classList.add('tbl-dragging');
+    const move = (ev) => {
+      const bl = flowBlocks(inner);
+      let to = bl.length;
+      for (let i = 0; i < bl.length; i++) { const r = bl[i].getBoundingClientRect(); if (ev.clientY < r.top + r.height / 2) { to = i; break; } }
+      drag.to = to;
+      const wr = wrap.getBoundingClientRect(), ir = inner.getBoundingClientRect();
+      const y = to < bl.length ? bl[to].getBoundingClientRect().top : bl[bl.length - 1].getBoundingClientRect().bottom;
+      Object.assign(drop.style, { left: ir.left - wr.left + wrap.scrollLeft + 'px', width: ir.width + 'px', top: y - wr.top + wrap.scrollTop - 2 + 'px' });
+      drop.classList.toggle('hidden', to === drag.from || to === drag.from + 1);
+      const er = wrap.getBoundingClientRect();   // 끌다가 위·아래 끝이면 저절로 넘김
+      if (ev.clientY > er.bottom - 30) wrap.scrollTop += 18; else if (ev.clientY < er.top + 30) wrap.scrollTop -= 18;
+    };
+    const up = () => {
+      removeEventListener('mousemove', move); removeEventListener('mouseup', up);
+      drop.classList.add('hidden'); grip.classList.add('hidden'); cur?.classList.remove('tbl-dragging'); cur = null;
+      const { from: f, to } = drag; drag = null;
+      moveFlowTable(f, to);
+    };
+    addEventListener('mousemove', move); addEventListener('mouseup', up);
+  });
 }
 const scheduleFlow = () => { cancelAnimationFrame(flowRaf); flowRaf = requestAnimationFrame(updateFlowEditor); };
 function fitZoom() {
@@ -598,6 +674,28 @@ function startEdit(id, cx, cy, selectAll) {
   drawSelection(); updateRibbon();
 }
 
+// Ctrl+Enter: 커서 자리에서 문단을 나누고 그 뒤를 다음 쪽 맨 위로 (쪽 나눔 표시 .pb는 저장됨)
+function insertPageBreak() {
+  const fe = !tplMode && flowEl(S());
+  if (!fe) return;
+  if (editing !== fe.id) { if (editing) finishEdit(); startEdit(fe.id); caretToEnd(fe.id); }
+  const inner = nodeOf(fe.id)?.querySelector('.txt-inner');
+  if (!inner) return;
+  const sel0 = getSelection();
+  if (!sel0.rangeCount || !inner.contains(sel0.anchorNode)) caretToEnd(fe.id);
+  // 커서가 줄 끝이면 빈 새 줄, 중간이면 문단을 둘로
+  document.execCommand('insertParagraph');
+  let line = getSelection().getRangeAt(0).startContainer;
+  while (line && line.parentNode !== inner) line = line.parentNode;
+  const pb = document.createElement('div');
+  pb.className = 'pb'; pb.contentEditable = 'false';
+  if (line && line !== inner) line.before(pb);
+  else { const d = document.createElement('div'); d.innerHTML = '<br>'; inner.append(pb, d); line = d; }
+  const r = document.createRange(); r.setStart(line, 0); r.collapse(true);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r); savedRange = r.cloneRange();
+  syncEdit(); markDirty(); scheduleThumb(); updateFlowEditor();
+  line.scrollIntoView?.({ block: 'nearest' });
+}
 function caretToEnd(id) {
   const t = nodeOf(id)?.querySelector('.txt-inner');
   if (!t) return;
@@ -615,7 +713,7 @@ function syncEdit() {
     const th = node.querySelector('table').offsetHeight;
     if (th > el.h + 0.5) { el.h = round(th); applyElStyles(doc, el, node); }
   } else {
-    el.html = node.querySelector('.txt-inner').innerHTML;
+    el.html = stripGaps(node.querySelector('.txt-inner').innerHTML);
     autoGrow(el, node);
   }
 }
@@ -623,7 +721,7 @@ function autoGrow(el, node) {
   if (!node || el.type !== 'text' || (!el.flow && (el.ph || !el.autofit))) return;
   const inner = node.querySelector('.txt-inner');
   let need = round(Math.max(inner.offsetHeight, inner.scrollHeight) + 7.2);
-  if (el.flow) need = Math.max(need, round(doc.h - FLOW_MB - el.y));   // 원고는 첫 쪽 바닥까지는 늘 차지   // scrollHeight: 한꺼번에 많이 붙였을 때 상자에 눌려 작게 재지던 문제
+  if (el.flow) need = Math.max(need, round(doc.h - FLOW_MB - el.y));   // 원고는 첫 쪽 바닥까지는 늘 차지 (넘치는 높이는 쪽 넘김 칸 포함)   // scrollHeight: 한꺼번에 많이 붙였을 때 상자에 눌려 작게 재지던 문제
   if (Math.abs(need - el.h) > 0.5) { el.h = need; applyElStyles(doc, el, node); }
 }
 
@@ -632,7 +730,7 @@ function normalizeHtml(html) {
   d.innerHTML = html || '';
   let wrap = null;
   for (const n of [...d.childNodes]) {
-    if (n.nodeType === 1 && /^(DIV|P|UL|OL)$/.test(n.tagName)) { wrap = null; continue; }
+    if (n.nodeType === 1 && /^(DIV|P|UL|OL|TABLE|HR|BLOCKQUOTE|H[1-6])$/.test(n.tagName)) { wrap = null; continue; }
     if (!wrap) { wrap = document.createElement('div'); d.insertBefore(wrap, n); }
     wrap.appendChild(n);
     if (n.nodeName === 'BR') wrap = null;
@@ -842,6 +940,14 @@ async function insertImage(src, at) {
 const readFile = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
 
 function insertTable(rows, cols) {
+  const fe = !tplMode && flowEl(S());
+  if (fe) {   // 원고: 글 안 표 (손잡이로 옮김)
+    const td = '<td style="border:1px solid #b8b2a7;padding:2px 6px;vertical-align:top"><br></td>';
+    const html = `<table style="border-collapse:collapse;width:100%;margin:4px 0">${Array.from({ length: rows }, () => `<tr>${td.repeat(cols)}</tr>`).join('')}</table><div><br></div>`;
+    if (editing !== fe.id) { if (editing) finishEdit(); startEdit(fe.id); caretToEnd(fe.id); }
+    insertBlocksAtCaret(html); syncEdit(); markDirty(); scheduleThumb(); scheduleFlow();
+    return;
+  }
   const w = doc.w * 0.8, rh = 34;
   addElement({
     id: uid(), type: 'table', x: round((doc.w - w) / 2), y: round(Math.max(40, (doc.h - rows * rh) / 2)), w: round(w), h: rows * rh, rot: 0,
@@ -1117,10 +1223,7 @@ function addSlide(kind) {
     change(() => { doc.slides.splice(cur + 1, 0, { id: uid(), name: '새 템플릿 ' + (doc.slides.length + 1), bg: null, elements: [] }); cur++; sel = []; });
     return;
   }
-  if (!kind) {
-    const L = S().layout, first = templates.slides[0];
-    kind = !L || L === first.id || !tplById(L) ? (templates.slides[1] || first).id : L;
-  }
+  if (!kind) { ensureManuscript(); kind = 'manuscript'; }   // 2026-12-18 사용자: 새 슬라이드는 늘 원고 (글상자 안 씀)
   change(() => { const s = makeSlide(doc, kind); if (S().card && runOf(cur).card) s.card = S().card; doc.slides.splice(cur + 1, 0, s); cur++; sel = []; });   // 카드 안에서 만들면 같은 카드로
 }
 function dupSlide() {
@@ -1521,7 +1624,7 @@ function toManuscript() {
     s.layout = 'manuscript';
     sel = [];
   });
-  toast('원고로 바꿨어요 — 아무 데나 눌러 바로 쓰세요');
+  toast('원고 형식으로 바꿨어요 — 아무 데나 눌러 바로 쓰세요');
 }
 function applyLayout(kind) {
   if (editing) finishEdit(true);
@@ -2058,8 +2161,7 @@ function elementMenu(x, y, td) {
     }
     p.appendChild(mi('맨 앞으로 가져오기', () => arrange('front')));
     p.appendChild(mi('맨 뒤로 보내기', () => arrange('back')));
-    p.appendChild(hr());
-    p.appendChild(mi('여기에 새 텍스트 상자', () => textBoxAt(at)));
+    if (!flowEl(S())) { p.appendChild(hr()); p.appendChild(mi('여기에 새 텍스트 상자', () => textBoxAt(at))); }
   }, { x, y });
 }
 function slideMenu(x, y) {
@@ -2072,8 +2174,7 @@ function slideMenu(x, y) {
       return;
     }
     p.appendChild(mi('새 슬라이드', () => addSlide(), { key: 'Ctrl+N' }));
-    p.appendChild(mi('새 원고 쪽', () => { ensureManuscript(); addSlide('manuscript'); }));
-    if (!flowEl(S())) p.appendChild(mi('이 슬라이드를 원고로 바꾸기', toManuscript));
+    if (!flowEl(S())) p.appendChild(mi('이 슬라이드를 원고 형식으로 바꾸기', toManuscript));
     p.appendChild(mi('슬라이드 복제', dupSlide));
     p.appendChild(mi('슬라이드 삭제', deleteSlide));
     p.appendChild(hr());
@@ -2102,7 +2203,8 @@ function slideMenu(x, y) {
 function stageMenu(x, y) {
   const at = toSlide({ clientX: x, clientY: y });
   openPopup(null, (p) => {
-    p.appendChild(mi('여기에 새 텍스트 상자', () => textBoxAt(at)));
+    if (flowEl(S())) p.appendChild(mi('다음 쪽 넣기', insertPageBreak, { key: 'Ctrl+Enter' }));
+    else p.appendChild(mi('여기에 새 텍스트 상자', () => textBoxAt(at)));
     p.appendChild(hr());
     p.appendChild(mi('붙여넣기', paste, { key: 'Ctrl+V' }));
     p.appendChild(hr());
@@ -2481,18 +2583,6 @@ async function newDocument(themeId) {
   if (!(await confirmDiscard())) return;
   loadDoc(newDocObj(themeId), null);
 }
-async function exportPptx(testPath) {
-  exitTemplateMode();
-  if (editing) finishEdit();
-  toast('PowerPoint 파일로 만드는 중…');
-  try {
-    const bytes = await buildPptx(doc, docName());
-    const p = await window.api.exportPptx({ bytes, defaultName: docName() + '.pptx', testPath });
-    if (p) { closeBackstage(); toast('내보냈어요: ' + p.split(/[\\/]/).pop(), '폴더 열기', () => window.api.showInFolder(p)); }
-    else hideToast();
-    return p;
-  } catch (e) { console.error(e); alert('내보내지 못했어요.\n' + e.message); }
-}
 async function exportPdf(testPath) {
   exitTemplateMode();
   if (editing) finishEdit();
@@ -2767,7 +2857,7 @@ const CMD = {
   insertLine: () => setInsertMode(insertMode?.shape === 'line' ? null : { type: 'shape', shape: 'line' }),
   phMenu: (a, btn) => openPopup(btn, phItems),
   renameTpl: () => renameTemplate(), resetTpl: () => resetTemplates(), exitTpl: () => exitTemplateMode(), enterTpl: () => enterTemplateMode(),
-  closeBackstage, exportPptx: () => exportPptx(), exportPdf: () => exportPdf(),
+  closeBackstage, exportPdf: () => exportPdf(),
 };
 // ---------- 메뉴 막대 (스크리브너처럼) ----------
 const MENUS = [['file', '파일'], ['edit', '편집'], ['insert', '삽입'], ['format', '서식'], ['design', '디자인'], ['slide', '슬라이드'], ['show', '슬라이드 쇼'], ['view', '보기'], ['help', '도움말']];
@@ -2802,7 +2892,6 @@ function buildMenu(name, p) {
         mi('다른 이름으로 저장…', () => save(true), { key: 'Ctrl+Shift+S' }),
         sub('예비본 (자동 백업)', backupItems),
         hr(),
-        mi('PowerPoint 파일(.pptx)로 내보내기…', () => exportPptx()),
         mi('PDF로 내보내기…', () => exportPdf(), { key: 'Ctrl+P' }), hr(),
         mi('설정…', openSettings, { key: 'Ctrl+,' }));
       break;
@@ -2847,9 +2936,8 @@ function buildMenu(name, p) {
           mi('템플릿 편집 닫기', exitTemplateMode));
         break;
       }
-      add(mi('새 슬라이드', () => addSlide(), { key: 'Ctrl+N' }), mi('📝 새 원고 쪽 (바로 글쓰기)', () => { ensureManuscript(); addSlide('manuscript'); }),
-        mi('📝 이 슬라이드를 원고로 바꾸기', toManuscript, { disabled: !!flowEl(S()) }),
-        sub('템플릿 골라 새 슬라이드', (q) => layoutGrid(q, (k) => addSlide(k))),
+      add(mi('새 슬라이드', () => addSlide(), { key: 'Ctrl+N' }), mi('다음 쪽 넣기', insertPageBreak, { key: 'Ctrl+Enter', disabled: !flowEl(S()) }),
+        mi('이 슬라이드를 원고 형식으로 바꾸기', toManuscript, { disabled: !!flowEl(S()) }),
         mi('슬라이드 복제', dupSlide), mi('슬라이드 삭제', deleteSlide), mi('슬라이드 숨기기', toggleHidden, { check: S().hidden }), hr(),
         sub('안 (1안·2안·3안)', altItems), hr(),
         sub('레이아웃 바꾸기', (q) => layoutGrid(q, applyLayout)), mi('슬라이드 템플릿 편집…', enterTemplateMode), hr(),
@@ -3061,6 +3149,7 @@ function setupToolbar() {
 }
 
 function setupEvents() {
+  setupTableGrip();
   // 리본·메뉴 버튼은 누를 때 포커스를 뺏지 않게 (글자 편집 중 선택 영역 유지)
   document.addEventListener('mousedown', (e) => {
     if (e.target.closest('button') && !e.target.closest('.backstage')) e.preventDefault();
@@ -3141,6 +3230,7 @@ function setupEvents() {
         p.appendChild(mi('잘라내기', () => { restoreRange(); document.execCommand('cut'); }, { key: 'Ctrl+X' }));
         p.appendChild(mi('복사', () => { restoreRange(); document.execCommand('copy'); }, { key: 'Ctrl+C' }));
         p.appendChild(mi('붙여넣기', paste, { key: 'Ctrl+V' }));
+        if (findEl(editing)?.flow) { p.appendChild(hr()); p.appendChild(mi('다음 쪽 넣기', insertPageBreak, { key: 'Ctrl+Enter' })); }
         const el = findEl(editing), td = e.target.closest('td');
         if (el?.type === 'table' && td) {
           p.appendChild(hr());
@@ -3310,6 +3400,7 @@ function onKey(e) {
   if (k === 'F11' || (ctrl && e.shiftKey && lk === 'f')) { e.preventDefault(); return setFocusMode(!focusMode); }
   if (ctrl && e.shiftKey && lk === 'l' && !editing) { e.preventDefault(); return setListMode(LIST_MODES[(LIST_MODES.indexOf(listMode) + 1) % 3]); }
   if (ctrl && k === 'F1') { e.preventDefault(); return setToolbarHidden(!toolbarHidden); }
+  if (ctrl && k === 'Enter' && !tplMode && !e.shiftKey && !e.altKey && flowEl(S()) && (focusArea === 'stage' || editing)) { e.preventDefault(); return insertPageBreak(); }
   if (k === 'Escape' && tplMode && !editing && !sel.length && !insertMode) { exitTemplateMode(); return; }
   if (ctrl && lk === 's') { e.preventDefault(); return save(e.shiftKey); }
   if (ctrl && lk === 'o') { e.preventDefault(); return openDoc(); }
@@ -3412,9 +3503,10 @@ function onKey(e) {
 
 // 확인·시험용 (개발 도구에서 SM.doc() 등)
 window.SM = {
-  toManuscript, flowPages: (i) => flowPages(doc, doc.slides[i ?? cur]), stageH: () => stageH, caretToEnd,
+  insertPageBreak, moveFlowTable,
+  toManuscript, flowLayout: (i) => flowLayout(doc, doc.slides[i ?? cur]), pageCount: (i) => flowPageCount(doc, doc.slides[i ?? cur]), stageH: () => stageH, caretToEnd,
   doc: () => doc, cur: () => cur, sel: () => sel, editing: () => editing,
-  exportPptx, exportPdf, buildPptx: () => buildPptx(doc, docName()),
+  exportPdf,
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
   loadDoc, setView, setFocusMode, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
   setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, addFolder, newFileIn, renderFolders, folders: () => folderCache, cardJoinNext, cardTakeOut, cardUngroup, toggleCard, renameCard, setListMode, dropIntoCard, moveSlide, zoomThumbs, thumbWidth, newAlt, switchAlt, pasteImages, pasteRichHtml, cleanPastedHtml, htmlTables, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
