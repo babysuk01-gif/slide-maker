@@ -581,7 +581,7 @@ ipcMain.handle('clipboard-read', () => {
     if (files.length >= 20) break;
   }
   // 그림 파일을 복사했으면 파일 내용 그대로 (움직이는 GIF도 살아 있게). 아니면 화면 그림.
-  return { text: clipboard.readText(), image: files.length || img.isEmpty() ? null : img.toDataURL(), files };
+  return { text: clipboard.readText(), html: clipboard.readHTML(), image: files.length || img.isEmpty() ? null : img.toDataURL(), files };
 });
 ipcMain.handle('clipboard-write', (_e, text) => { clipboard.writeText(text); return true; });
 

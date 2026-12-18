@@ -568,7 +568,7 @@ function syncEdit() {
 function autoGrow(el, node) {
   if (!node || el.type !== 'text' || el.ph || !el.autofit) return;
   const inner = node.querySelector('.txt-inner');
-  const need = round(inner.offsetHeight + 7.2);
+  const need = round(Math.max(inner.offsetHeight, inner.scrollHeight) + 7.2);   // scrollHeight: 한꺼번에 많이 붙였을 때 상자에 눌려 작게 재지던 문제
   if (Math.abs(need - el.h) > 0.5) { el.h = need; applyElStyles(doc, el, node); }
 }
 
@@ -1502,8 +1502,177 @@ async function pasteImages(c) {
   if (added.length > 1) { sel = added; drawSelection(); updateRibbon(); }
   return true;
 }
+// ---------- 다른 곳(웹·워드·한글 등)에서 복사한 표·번호 목록을 서식 살려 붙이기 (2026-12-18 사용자) ----------
+// 표 → 표 개체(칸은 글자만). 번호·글머리 목록 → "1. ", "• "를 앞에 붙이고 내어쓰기한 줄, 굵게·기울임·밑줄·취소선 유지. 색·글꼴·배경은 버림(웹 화면 색이 딸려 오지 않게).
+const parseHtml = (h) => new DOMParser().parseFromString(h || '', 'text/html');
+const cellText = (td) => (td.innerText ?? td.textContent ?? '').replace(/\u00a0/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+function htmlTables(h) {
+  if (!h || !/<table/i.test(h)) return [];
+  const d = parseHtml(h);
+  return [...d.querySelectorAll('table')].filter((t) => !t.parentElement.closest('table')).map((t) => {
+    const rows = [...t.rows].map((tr) => {
+      const out = [];
+      for (const td of tr.cells) { out.push(cellText(td)); for (let k = 1; k < Math.min(td.colSpan || 1, 20); k++) out.push(''); }
+      return out;
+    }).filter((r) => r.length);
+    const cols = Math.max(0, ...rows.map((r) => r.length));
+    rows.forEach((r) => { while (r.length < cols) r.push(''); });
+    return { rows, header: !!t.querySelector('th, thead') || true };
+  }).filter((t) => t.rows.length && t.rows[0].length);
+}
+function cleanPastedHtml(h) {
+  const d = parseHtml(h);
+  const body = d.body;
+  body.querySelectorAll('script,style,meta,link,title,template,svg,img,button,input').forEach((n) => n.remove());
+  const BLOCKS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'TR', 'DT', 'DD', 'FIGCAPTION']);
+  const lines = [];   // {html, indent, mark}
+  let line = null;
+  const startLine = (indent = 0, mark = '') => { line = { html: '', indent, mark }; lines.push(line); };
+  const endLine = () => { line = null; };
+  const inline = (s) => { if (!line) startLine(); line.html += s; };
+  const walk = (node, st, depth) => {
+    for (const ch of node.childNodes) {
+      if (ch.nodeType === 3) {
+        const t = ch.nodeValue.replace(/[\r\n\t]+/g, ' ');
+        if (!t.trim() && !line) continue;
+        let x = esc(t);
+        if (st.s) x = `<s>${x}</s>`; if (st.u) x = `<u>${x}</u>`; if (st.i) x = `<i>${x}</i>`; if (st.b) x = `<b>${x}</b>`;
+        inline(x); continue;
+      }
+      if (ch.nodeType !== 1) continue;
+      const tag = ch.tagName, s = { ...st }, cs = ch.style;
+      if (tag === 'B' || tag === 'STRONG' || /^H\d$/.test(tag) || tag === 'TH') s.b = true;
+      if (tag === 'I' || tag === 'EM') s.i = true;
+      if (tag === 'U' || tag === 'INS') s.u = true;
+      if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') s.s = true;
+      if (cs) {
+        if (cs.fontWeight === 'bold' || +cs.fontWeight >= 600) s.b = true;
+        if (cs.fontWeight === 'normal' || (+cs.fontWeight && +cs.fontWeight < 600)) s.b = false;
+        if (cs.fontStyle === 'italic') s.i = true;
+        const td = cs.textDecorationLine || cs.textDecoration || '';
+        if (td.includes('underline')) s.u = true;
+        if (td.includes('line-through')) s.s = true;
+      }
+      if (tag === 'BR') { if (!line) startLine(depth); endLine(); continue; }
+      if (tag === 'OL' || tag === 'UL') {
+        endLine();
+        let n = tag === 'OL' ? (parseInt(ch.getAttribute('start'), 10) || 1) : 0;
+        for (const li of ch.children) {
+          if (li.tagName !== 'LI') { walk({ childNodes: [li] }, s, depth + 1); continue; }
+          const v = parseInt(li.getAttribute('value'), 10); if (tag === 'OL' && v) n = v;
+          startLine(depth + 1, tag === 'OL' ? `${n++}. ` : '• ');
+          walk(li, s, depth + 1);
+          endLine();
+        }
+        continue;
+      }
+      if (tag === 'TD' || tag === 'TH') { walk(ch, s, depth); inline(' '); continue; }
+      if (BLOCKS.has(tag) || tag === 'LI') { endLine(); walk(ch, s, depth); endLine(); continue; }
+      walk(ch, s, depth);
+    }
+  };
+  walk(body, {}, 0);
+  // 줄 앞뒤 빈칸 정리, 빈 줄은 연속 하나만
+  const out = [];
+  for (const l of lines) {
+    const html = l.html.replace(/^(\s|&nbsp;)+|(\s|&nbsp;)+$/g, '');
+    const empty = !html.replace(/<[^>]+>/g, '').trim();
+    if (empty && !l.mark && (!out.length || out[out.length - 1].empty)) continue;
+    out.push({ ...l, html, empty: empty && !l.mark });
+  }
+  while (out.length && out[out.length - 1].empty) out.pop();
+  if (!out.length) return '';
+  return out.map((l) => {
+    if (l.empty) return '<div><br></div>';
+    if (!l.indent) return `<div>${l.html}</div>`;
+    const pad = 1.5 * l.indent;   // 목록은 내어쓰기: 둘째 줄부터 글이 번호 뒤에 맞춰짐
+    return `<div style="padding-left:${pad}em;text-indent:-1.5em">${esc(l.mark)}${l.html}</div>`;
+  }).join('');
+}
+// 글 상자를 고치는 중에 여러 줄 서식을 붙일 때: 지금 줄이 비었으면 그 자리, 아니면 지금 줄 다음에 줄 단위로 넣음
+// (execCommand로 넣으면 첫 줄이 앞줄에 붙고 앞줄 서식이 딸려 옴)
+function insertBlocksAtCaret(html) {
+  const s = getSelection();
+  let inner = s.rangeCount ? (s.anchorNode?.nodeType === 1 ? s.anchorNode : s.anchorNode?.parentElement)?.closest('.txt-inner[contenteditable="true"], td[contenteditable="true"]') : null;
+  if (!inner) { restoreRange(); inner = document.querySelector('.txt-inner[contenteditable="true"], td[contenteditable="true"]'); }
+  if (!inner) return;
+  if (inner.tagName === 'TD') { document.execCommand('insertText', false, parseHtml(html).body.innerText); return; }   // 표 칸은 글자만
+  const tmp = document.createElement('div'); tmp.innerHTML = html;
+  const blocks = [...tmp.childNodes];
+  let line = s.rangeCount ? s.getRangeAt(0).endContainer : null;
+  while (line && line.parentNode !== inner) line = line.parentNode;
+  const lineEmpty = line && !(line.textContent || '').trim() && !line.querySelector?.('img');
+  if (line && lineEmpty) line.replaceWith(...blocks);
+  else if (line) line.after(...blocks);
+  else inner.append(...blocks);
+  const last = blocks[blocks.length - 1];
+  if (last) { const r = document.createRange(); r.selectNodeContents(last); r.collapse(false); s.removeAllRanges(); s.addRange(r); }
+}
+// 붙일 HTML에 살릴 만한 서식(목록·굵게 등·여러 줄 블록)이 있는지
+const richHtml = (h) => !!h && /<(ol|ul|li|b|strong|em|i|u|s|del|h\d)[\s>]|font-weight\s*:\s*(bold|[6-9]00)/i.test(h);
+// 비어 있는 본문 개체 틀(텍스트를 입력하세요)이 있으면 그 자리에 붙임 — 틀은 치우고 같은 자리·폭으로
+const emptyBodyPh = () => S().elements.find((e) => e.type === 'text' && e.ph && e.role !== 'title' && isEmptyHtml(e.html));
+function addInPlace(el, ph) {
+  if (editing) finishEdit();
+  change(() => {
+    if (ph) { const i = S().elements.findIndex((e) => e.id === ph.id); if (i >= 0) S().elements.splice(i, 1); }
+    S().elements.push(el); sel = [el.id];
+  });
+}
+function insertPastedTable(t, ph) {
+  const rows = t.rows, cols = rows[0].length;
+  const len = Array(cols).fill(2);
+  rows.forEach((r) => r.forEach((c, i) => { len[i] = Math.max(len[i], Math.min(40, Math.max(...c.split('\n').map((x) => x.length)))); }));
+  const colW = len.map((n) => Math.max(1, Math.round(Math.sqrt(n) * 10) / 10));
+  const w = ph ? ph.w : round(doc.w * 0.86);
+  const el = { id: uid(), type: 'table', x: ph ? ph.x : round((doc.w - w) / 2), y: 30, w, h: rows.length * 20, rot: 0, cells: rows.map((r) => [...r]), colW, size: 16, header: t.header };
+  // 실제로 그려 보고 높이를 맞춤. 슬라이드보다 크면 글자를 줄임 (최소 9)
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden';
+  document.body.appendChild(host);
+  for (const size of [16, 14, 12, 11, 10, 9]) {
+    el.size = size; el.h = rows.length * 10;
+    host.replaceChildren(renderSlide(doc, { ...S(), elements: [el] }, {}));
+    const tb = host.querySelector('table');
+    el.h = round(Math.max(rows.length * size * 1.6, tb ? tb.offsetHeight : 0));
+    if (el.h <= (ph ? doc.h - ph.y - 20 : doc.h - 60)) break;
+  }
+  host.remove();
+  el.y = ph && el.h <= doc.h - ph.y - 20 ? ph.y : round(Math.max(20, (doc.h - el.h) / 2));
+  addInPlace(el, ph);
+  return el;
+}
+// 다른 곳에서 복사한 HTML 붙이기. 붙였으면 true
+function pasteRichHtml(h) {
+  const tables = htmlTables(h);
+  if (tables.length) {
+    if (editing) finishEdit();
+    const ids = tables.map((t, k) => insertPastedTable(t, k === 0 && tables.length === 1 ? emptyBodyPh() : null).id);
+    sel = ids; drawSelection(); updateRibbon();
+    toast(tables.length > 1 ? `표 ${tables.length}개를 붙였어요` : '표를 붙였어요');
+    return true;
+  }
+  if (!richHtml(h)) return false;
+  const html = cleanPastedHtml(h);
+  if (!html) return false;
+  if (editing) { insertBlocksAtCaret(html); return true; }
+  const ph = emptyBodyPh();
+  const el = ph ? newTextBox(ph.x, ph.y, ph.w, 40) : newTextBox(doc.w * 0.08, doc.h * 0.12, doc.w * 0.84, 40);
+  el.html = html;
+  if (ph) { el.size = ph.size; for (const k of ['font', 'color']) if (ph[k] != null) el[k] = ph[k]; }
+  addInPlace(el, ph);
+  const n = nodeOf(el.id), real = findEl(el.id);
+  if (n && real) {
+    autoGrow(real, n);
+    // 슬라이드 밖으로 넘치면 글자를 조금씩 줄임 (최소 11)
+    while (real.y + real.h > doc.h - 8 && real.size > 11) { real.size--; applyElStyles(doc, real, n); autoGrow(real, n); }
+    markDirty(); drawSelection(); scheduleThumb();
+  }
+  return true;
+}
 async function paste() {
   const c = await window.api.clipboardRead();
+  if (c.html && !(c.text || '').startsWith(CLIP_MARK) && pasteRichHtml(c.html)) return;
   if (editing) {
     // 글 상자 안에서도 글자가 없고 그림만 있으면 그림을 슬라이드에 붙임
     if (!c.text && await pasteImages(c)) return;
@@ -1531,7 +1700,7 @@ async function paste() {
     const el = newTextBox(doc.w * 0.2, doc.h * 0.4, doc.w * 0.6, 40);
     el.html = c.text.split(/\r?\n/).map((l) => `<div>${esc(l) || '<br>'}</div>`).join('');
     addElement(el);
-    const n = nodeOf(el.id); if (n) { autoGrow(el, n); drawSelection(); scheduleThumb(); }
+    const n = nodeOf(el.id), real = findEl(el.id); if (n && real) { autoGrow(real, n); drawSelection(); scheduleThumb(); }
   }
 }
 
@@ -2844,6 +3013,8 @@ function setupEvents() {
     if (!editing) return;
     e.preventDefault();
     const t = e.clipboardData.getData('text/plain');
+    const h = e.clipboardData.getData('text/html');
+    if (h && !(t || '').startsWith(CLIP_MARK) && pasteRichHtml(h)) { syncEdit(); markDirty(); drawSelection(); scheduleThumb(); return; }
     if (!t) { window.api.clipboardRead().then(pasteImages); return; }   // 글자 없이 그림만 복사돼 있으면 그림으로
     if (t && !t.startsWith(CLIP_MARK)) document.execCommand('insertText', false, t);
   });
@@ -3088,5 +3259,5 @@ window.SM = {
   exportPptx, exportPdf, buildPptx: () => buildPptx(doc, docName()),
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
   loadDoc, setView, setFocusMode, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
-  setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, addFolder, newFileIn, renderFolders, folders: () => folderCache, cardJoinNext, cardTakeOut, cardUngroup, toggleCard, renameCard, setListMode, dropIntoCard, moveSlide, zoomThumbs, thumbWidth, newAlt, switchAlt, pasteImages, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
+  setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, addFolder, newFileIn, renderFolders, folders: () => folderCache, cardJoinNext, cardTakeOut, cardUngroup, toggleCard, renameCard, setListMode, dropIntoCard, moveSlide, zoomThumbs, thumbWidth, newAlt, switchAlt, pasteImages, pasteRichHtml, cleanPastedHtml, htmlTables, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
 };
