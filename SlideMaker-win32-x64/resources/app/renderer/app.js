@@ -446,7 +446,7 @@ function makeTitleRow(s, i) {
   t.className = 'thumb trow' + (i === cur ? ' cur' : '') + (s.hidden ? ' hidden-slide' : '') + (splitOn && splitT?.id === s.id ? ' split-other' : '');
   t.dataset.i = i; t.draggable = true;
   const full = slideTitleText(s), tx = shortTitle(full);
-  t.innerHTML = `<span class="tnum">${i + 1}</span><span class="ttl${tx ? '' : ' none'}">${esc(tx || '(제목 없음)')}</span>${s.alts?.length > 1 ? `<span class="tr-alt">${esc(s.alts[altCurOf(s)].name)}</span>` : ''}${s.hidden ? '<span class="tr-alt">숨김</span>' : ''}${!tplMode && flowEl(s) ? `<span class="tr-pages" title="원고 쪽 수">${flowPageCount(doc, s)}쪽</span>` : ''}`;
+  t.innerHTML = `<span class="tnum">${i + 1}</span><span class="ttl${tx ? '' : ' none'}">${esc(tx || '(제목 없음)')}</span>${s.alts?.length > 1 ? `<span class="tr-alt">${esc(s.alts[altCurOf(s)].name)}</span>` : ''}${s.hidden ? '<span class="tr-alt">숨김</span>' : ''}${!tplMode && flowEl(s) && flowPageCount(doc, s) > 1 ? `<span class="tr-pages" title="원고 쪽 수">${flowPageCount(doc, s)}쪽</span>` : ''}`;
   t.title = full || '(제목 없음)';
   return t;
 }
@@ -465,7 +465,7 @@ function makeThumb(s, i) {
   f.appendChild(r);
   if (!tplMode && flowEl(s)) {   // 원고 쪽 수
     const np = flowPageCount(doc, s);
-    { const b = document.createElement('span'); b.className = 'page-badge'; b.textContent = `📝 ${np}쪽`; b.title = np > 1 ? `원고가 ${np}쪽으로 이어져요` : '원고 1쪽'; f.appendChild(b); }
+    if (np > 1) { const b = document.createElement('span'); b.className = 'page-badge'; b.textContent = `📝 ${np}쪽`; b.title = `원고가 ${np}쪽으로 이어져요`; f.appendChild(b); }
   }
   if (!tplMode && s.alts?.length > 1) {   // 안이 여러 개면 지금 보는 안 이름을 모서리에
     const b = document.createElement('span'); b.className = 'alt-badge';
