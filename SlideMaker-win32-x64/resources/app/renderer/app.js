@@ -1520,14 +1520,16 @@ function htmlTables(h) {
     return { rows, header: !!t.querySelector('th, thead') || true };
   }).filter((t) => t.rows.length && t.rows[0].length);
 }
-function cleanPastedHtml(h) {
+function cleanPastedHtml(h, noTables) {
   const d = parseHtml(h);
   const body = d.body;
-  body.querySelectorAll('script,style,meta,link,title,template,svg,img,button,input').forEach((n) => n.remove());
+  body.querySelectorAll('script,style,meta,link,title,template,svg,img,button,input,noscript').forEach((n) => n.remove());
+  if (noTables) body.querySelectorAll('table').forEach((n) => n.remove());
   const BLOCKS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'TR', 'DT', 'DD', 'FIGCAPTION']);
   const lines = [];   // {html, indent, mark}
   let line = null;
-  const startLine = (indent = 0, mark = '') => { line = { html: '', indent, mark }; lines.push(line); };
+  const startLine = (indent = 0, mark = '', big = 0) => { line = { html: '', indent, mark, big }; lines.push(line); };
+  const onlyMark = () => line && line.mark && !line.html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim();
   const endLine = () => { line = null; };
   const inline = (s) => { if (!line) startLine(); line.html += s; };
   const walk = (node, st, depth) => {
@@ -1567,7 +1569,16 @@ function cleanPastedHtml(h) {
         continue;
       }
       if (tag === 'TD' || tag === 'TH') { walk(ch, s, depth); inline(' '); continue; }
-      if (BLOCKS.has(tag) || tag === 'LI') { endLine(); walk(ch, s, depth); endLine(); continue; }
+      if (tag === 'HR') { endLine(); startLine(depth, '', 0); line.html = '<span style="color:#999">────────────</span>'; endLine(); continue; }
+      if (tag === 'BLOCKQUOTE') { endLine(); walk(ch, s, depth + 1); endLine(); continue; }   // 인용은 한 단계 들여쓰기
+      if (BLOCKS.has(tag) || tag === 'LI') {
+        // 목록 한 칸 안의 첫 문단(<li><p>…</p></li>)은 번호·• 와 같은 줄에 (2026-12-18: •가 따로 한 줄을 차지하던 문제)
+        if (onlyMark()) { walk(ch, s, depth); endLine(); continue; }
+        endLine();
+        const hm = /^H([1-3])$/.exec(tag);
+        startLine(depth, '', hm ? 4 - +hm[1] : 0);   // 목록 안 둘째 문단은 같은 들여쓰기(번호 없이), 큰 제목은 글자를 조금 크게
+        walk(ch, s, depth); endLine(); continue;
+      }
       walk(ch, s, depth);
     }
   };
@@ -1578,15 +1589,18 @@ function cleanPastedHtml(h) {
     const html = l.html.replace(/^(\s|&nbsp;)+|(\s|&nbsp;)+$/g, '');
     const empty = !html.replace(/<[^>]+>/g, '').trim();
     if (empty && !l.mark && (!out.length || out[out.length - 1].empty)) continue;
+    if (empty && !l.mark && l.indent) continue;   // 목록 안 빈 문단은 버림
     out.push({ ...l, html, empty: empty && !l.mark });
   }
   while (out.length && out[out.length - 1].empty) out.pop();
   if (!out.length) return '';
   return out.map((l) => {
     if (l.empty) return '<div><br></div>';
-    if (!l.indent) return `<div>${l.html}</div>`;
+    const html = l.big ? `<span style="font-size:${[1, 1.12, 1.25, 1.4][l.big]}em">${l.html}</span>` : l.html;
+    if (!l.indent) return `<div>${html}</div>`;
     const pad = 1.5 * l.indent;   // 목록은 내어쓰기: 둘째 줄부터 글이 번호 뒤에 맞춰짐
-    return `<div style="padding-left:${pad}em;text-indent:-1.5em">${esc(l.mark)}${l.html}</div>`;
+    if (!l.mark) return `<div style="padding-left:${pad}em">${html}</div>`;
+    return `<div style="padding-left:${pad}em;text-indent:-1.5em">${esc(l.mark)}${html}</div>`;
   }).join('');
 }
 // 글 상자를 고치는 중에 여러 줄 서식을 붙일 때: 지금 줄이 비었으면 그 자리, 아니면 지금 줄 다음에 줄 단위로 넣음
@@ -1609,7 +1623,7 @@ function insertBlocksAtCaret(html) {
   if (last) { const r = document.createRange(); r.selectNodeContents(last); r.collapse(false); s.removeAllRanges(); s.addRange(r); }
 }
 // 붙일 HTML에 살릴 만한 서식(목록·굵게 등·여러 줄 블록)이 있는지
-const richHtml = (h) => !!h && /<(ol|ul|li|b|strong|em|i|u|s|del|h\d)[\s>]|font-weight\s*:\s*(bold|[6-9]00)/i.test(h);
+const richHtml = (h) => !!h && /<(ol|ul|li|b|strong|em|i|u|s|del|h\d|blockquote|hr)[\s>/]|font-weight\s*:\s*(bold|[6-9]00)|font-style\s*:\s*italic|text-decoration[^;"]*(underline|line-through)/i.test(h);
 // 비어 있는 본문 개체 틀(텍스트를 입력하세요)이 있으면 그 자리에 붙임 — 틀은 치우고 같은 자리·폭으로
 const emptyBodyPh = () => S().elements.find((e) => e.type === 'text' && e.ph && e.role !== 'title' && isEmptyHtml(e.html));
 function addInPlace(el, ph) {
@@ -1619,13 +1633,14 @@ function addInPlace(el, ph) {
     S().elements.push(el); sel = [el.id];
   });
 }
-function insertPastedTable(t, ph) {
+function insertPastedTable(t, ph, area) {   // area = {x,y,w} 글 아래에 붙일 자리 (없으면 틀 자리나 가운데)
   const rows = t.rows, cols = rows[0].length;
   const len = Array(cols).fill(2);
   rows.forEach((r) => r.forEach((c, i) => { len[i] = Math.max(len[i], Math.min(40, Math.max(...c.split('\n').map((x) => x.length)))); }));
   const colW = len.map((n) => Math.max(1, Math.round(Math.sqrt(n) * 10) / 10));
-  const w = ph ? ph.w : round(doc.w * 0.86);
-  const el = { id: uid(), type: 'table', x: ph ? ph.x : round((doc.w - w) / 2), y: 30, w, h: rows.length * 20, rot: 0, cells: rows.map((r) => [...r]), colW, size: 16, header: t.header };
+  const box = area || ph;
+  const w = box ? box.w : round(doc.w * 0.86);
+  const el = { id: uid(), type: 'table', x: box ? box.x : round((doc.w - w) / 2), y: 30, w, h: rows.length * 20, rot: 0, cells: rows.map((r) => [...r]), colW, size: 16, header: t.header };
   // 실제로 그려 보고 높이를 맞춤. 슬라이드보다 크면 글자를 줄임 (최소 9)
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden';
@@ -1635,27 +1650,46 @@ function insertPastedTable(t, ph) {
     host.replaceChildren(renderSlide(doc, { ...S(), elements: [el] }, {}));
     const tb = host.querySelector('table');
     el.h = round(Math.max(rows.length * size * 1.6, tb ? tb.offsetHeight : 0));
-    if (el.h <= (ph ? doc.h - ph.y - 20 : doc.h - 60)) break;
+    if (el.h <= (box ? doc.h - box.y - 20 : doc.h - 60)) break;
   }
   host.remove();
-  el.y = ph && el.h <= doc.h - ph.y - 20 ? ph.y : round(Math.max(20, (doc.h - el.h) / 2));
+  if (area && el.h > doc.h - area.y - 10) return null;   // 글 아래에 안 들어감 → 부르는 쪽이 새 슬라이드에
+  el.y = box && el.h <= doc.h - box.y - 20 ? box.y : round(Math.max(20, (doc.h - el.h) / 2));
   addInPlace(el, ph);
   return el;
 }
 // 다른 곳에서 복사한 HTML 붙이기. 붙였으면 true
 function pasteRichHtml(h) {
   const tables = htmlTables(h);
-  if (tables.length) {
-    if (editing) finishEdit();
-    const ids = tables.map((t, k) => insertPastedTable(t, k === 0 && tables.length === 1 ? emptyBodyPh() : null).id);
-    sel = ids; drawSelection(); updateRibbon();
-    toast(tables.length > 1 ? `표 ${tables.length}개를 붙였어요` : '표를 붙였어요');
-    return true;
+  const html = tables.length || richHtml(h) ? cleanPastedHtml(h, true) : '';
+  const hasText = !!html && !!html.replace(/<[^>]+>/g, '').replace(/&nbsp;|[─\s]/g, '');
+  if (!tables.length && !hasText) return false;
+  let textEl = null;
+  if (hasText) {
+    if (editing) {
+      insertBlocksAtCaret(html);
+      if (!tables.length) return true;
+      textEl = findEl(editing); syncEdit(); finishEdit();
+      const n = nodeOf(textEl.id); if (n) autoGrow(textEl, n);
+    } else textEl = pasteTextBox(html);
+  } else if (editing) finishEdit();
+  // 표: 글이 있으면 글 바로 아래, 안 들어가면 다음 새 슬라이드에
+  const ids = [];
+  for (const t of tables) {
+    let el = null;
+    if (textEl) {
+      const below = { x: textEl.x, y: round(textEl.y + textEl.h + 12), w: textEl.w };
+      el = below.y < doc.h - 60 ? insertPastedTable(t, null, below) : null;
+      if (!el) { addSlide(); el = insertPastedTable(t, emptyBodyPh()); }
+    } else el = insertPastedTable(t, ids.length === 0 && tables.length === 1 ? emptyBodyPh() : null);
+    if (el) { ids.push(el.id); textEl = findEl(el.id); }
   }
-  if (!richHtml(h)) return false;
-  const html = cleanPastedHtml(h);
-  if (!html) return false;
-  if (editing) { insertBlocksAtCaret(html); return true; }
+  if (ids.length) { sel = [ids[ids.length - 1]]; drawSelection(); updateRibbon(); }
+  if (tables.length) toast(hasText ? `글과 표 ${tables.length}개를 붙였어요` : tables.length > 1 ? `표 ${tables.length}개를 붙였어요` : '표를 붙였어요');
+  return true;
+}
+// 서식 있는 글을 새 글 상자로 (비어 있는 본문 틀이 있으면 그 자리)
+function pasteTextBox(html) {
   const ph = emptyBodyPh();
   const el = ph ? newTextBox(ph.x, ph.y, ph.w, 40) : newTextBox(doc.w * 0.08, doc.h * 0.12, doc.w * 0.84, 40);
   el.html = html;
@@ -1668,7 +1702,7 @@ function pasteRichHtml(h) {
     while (real.y + real.h > doc.h - 8 && real.size > 11) { real.size--; applyElStyles(doc, real, n); autoGrow(real, n); }
     markDirty(); drawSelection(); scheduleThumb();
   }
-  return true;
+  return real || el;
 }
 async function paste() {
   const c = await window.api.clipboardRead();
