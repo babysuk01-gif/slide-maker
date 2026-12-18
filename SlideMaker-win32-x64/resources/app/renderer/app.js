@@ -315,6 +315,18 @@ function setupTableGrip() {
     addEventListener('mousemove', move); addEventListener('mouseup', up);
   });
 }
+// 커서가 줄 안 쪽 넘김 칸 바로 앞에 있으면 칸 뒤로 (안 그러면 커서가 쪽 사이 틈만큼 길게 깜박임)
+document.addEventListener('selectionchange', () => {
+  if (!editing) return;
+  const sl = getSelection();
+  if (!sl.rangeCount || !sl.isCollapsed) return;
+  const { startContainer: c, startOffset: o } = sl.getRangeAt(0);
+  const next = c.nodeType === 3 ? (o >= c.length ? c.nextSibling : null) : c.childNodes[o];
+  if (!next?.classList?.contains('pg-gap')) return;
+  const r = document.createRange();
+  if (next.nextSibling?.nodeType === 3) r.setStart(next.nextSibling, 0); else r.setStartAfter(next);
+  r.collapse(true); sl.removeAllRanges(); sl.addRange(r);
+});
 const scheduleFlow = () => { cancelAnimationFrame(flowRaf); flowRaf = requestAnimationFrame(updateFlowEditor); };
 function fitZoom() {
   const w = $('stageWrap');

@@ -260,7 +260,7 @@ export function renderSlide(doc, s, opts = {}) {
 // 쪽이 넘치는 줄 앞에 '쪽 넘김 칸'(.pg-gap, 저장 안 함)을 넣어 그 줄을 다음 쪽 위 여백 자리로 밀어냄. Ctrl+Enter = 쪽 나눔 표시(.pb, 저장됨).
 export const FLOW_MT = 40, FLOW_MB = 36, PAGE_GAP = 28;
 export const flowEl = (s) => s?.elements?.find((e) => e.flow && e.type === 'text') || null;
-export const stripGaps = (html) => (html || '').replace(/<span class="pg-gap"[^>]*><\/span>/g, '');
+export const stripGaps = (html) => (html || '').replace(/<(span|div) class="pg-gap"[^>]*><\/\1>/g, '');
 // 글 조각(글자 줄 조각·줄바꿈·표·그림·쪽 나눔)을 문서 순서대로
 function lineItems(node, scale) {
   const base = node.getBoundingClientRect().top;
@@ -308,6 +308,9 @@ function insertGap(line, h) {
   const sp = document.createElement('span');
   sp.className = 'pg-gap'; sp.contentEditable = 'false';
   sp.style.cssText = `display:inline-block;width:100%;height:${h}px;vertical-align:top`;
+  // 문단 맨 앞에서 넘기면 문단 앞에 블록 칸을 넣음 (줄 안에 넣으면 커서가 쪽 사이 틈만큼 길게 보임, 2026-12-18)
+  const blk = it.frag > 0 ? null : blockStart(it.node);
+  if (blk) { sp.style.cssText = `display:block;height:${h}px`; const d = document.createElement('div'); d.className = 'pg-gap'; d.contentEditable = 'false'; d.style.cssText = sp.style.cssText; blk.before(d); return d; }
   if (it.el) { it.node.before(sp); return sp; }
   let node = it.node;
   if (it.frag > 0) {
@@ -324,6 +327,19 @@ function insertGap(line, h) {
   }
   node.before(sp);
   return sp;
+}
+// node가 들어 있는 문단(블록)의 맨 앞이면 그 블록 (원고 맨 바깥 .txt-inner는 빼고)
+const BLOCK_TAGS = /^(DIV|P|LI|H[1-6]|BLOCKQUOTE|TABLE|UL|OL|HR)$/;
+function blockStart(node) {
+  let b = node.nodeType === 1 && BLOCK_TAGS.test(node.tagName) ? node : node.parentElement;
+  while (b && !BLOCK_TAGS.test(b.tagName) && !b.classList.contains('txt-inner')) b = b.parentElement;
+  if (!b || b.classList.contains('txt-inner')) return null;
+  const r = document.createRange(); r.setStart(b, 0); r.setEndBefore(node);
+  const f = r.cloneContents();
+  if (f.textContent.replace(/[\s\u200b]/g, '') || f.querySelector?.('img,br,table,hr')) return null;
+  // 바깥 블록들도 같은 자리에서 시작하면 가장 바깥(원고 바로 아래)까지 올라감
+  while (b.parentElement && !b.parentElement.classList.contains('txt-inner') && b.parentElement.firstChild === b) b = b.parentElement;
+  return b;
 }
 // 원고 노드(그려진 것)에 쪽 넘김 칸을 다시 넣고 쪽 수를 돌려줌. scale = 화면 배율
 export function layoutFlow(doc, el, node, scale = 1) {
