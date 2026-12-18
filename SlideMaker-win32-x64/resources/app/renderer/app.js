@@ -332,6 +332,47 @@ document.addEventListener('selectionchange', () => {
   if (next.nextSibling?.nodeType === 3) r.setStart(next.nextSibling, 0); else r.setStartAfter(next);
   r.collapse(true); sl.removeAllRanges(); sl.addRange(r);
 });
+// 끌어 고르기·세 번 클릭이 위·아래 빈 줄(문단 끝 줄바꿈)까지 잡히지 않게, 고른 범위를 글자가 있는 줄로 맞춤 (2026-12-19)
+const BLK = /^(DIV|P|LI|H[1-6]|BLOCKQUOTE|TD|TH|TABLE|UL|OL)$/;
+const blockOfNode = (n, inner) => { let b = n.nodeType === 1 ? n : n.parentElement; while (b && b !== inner && !BLK.test(b.tagName)) b = b.parentElement; return b; };
+function trimSelectionToText() {
+  if (!editing) return;
+  const sl = getSelection();
+  if (!sl.rangeCount || sl.isCollapsed) return;
+  const inner = nodeOf(editing)?.querySelector('.txt-inner');
+  const rg = sl.getRangeAt(0);
+  if (!inner || !inner.contains(rg.commonAncestorContainer)) return;
+  // 범위 안의 '보이는 것'(글자 있는 글 조각, 그림·구분선) 목록
+  const vis = [];
+  const tw = document.createTreeWalker(inner, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+    if (n.nodeType === 1) { if (/^(IMG|HR)$/.test(n.tagName) && rg.intersectsNode(n)) vis.push(n); continue; }
+    if (!rg.intersectsNode(n)) continue;
+    const from = n === rg.startContainer ? rg.startOffset : 0, to = n === rg.endContainer ? rg.endOffset : n.length;
+    if (/[^\s\u200b]/.test(n.nodeValue.slice(from, to))) vis.push(n);
+  }
+  if (!vis.length) return;
+  const first = vis[0], last = vis[vis.length - 1];
+  const r = rg.cloneRange();
+  let changed = false;
+  const sBlk = blockOfNode(rg.startContainer.nodeType === 3 ? rg.startContainer : (rg.startContainer.childNodes[rg.startOffset] || rg.startContainer), inner);
+  if (rg.startContainer.nodeType !== 3 || blockOfNode(first, inner) !== sBlk) {   // 칸(요소) 끝에 걸쳤거나 다른 줄에서 시작
+    if (first.nodeType === 3) { const from = first === rg.startContainer ? rg.startOffset : 0; r.setStart(first, from + first.nodeValue.slice(from).search(/[^\s\u200b]/)); }
+    else r.setStartBefore(first);
+    changed = true;
+  }
+  const eNode = rg.endContainer.nodeType === 3 ? rg.endContainer : (rg.endContainer.childNodes[rg.endOffset - 1] || rg.endContainer);
+  if (rg.endContainer.nodeType !== 3 || blockOfNode(last, inner) !== blockOfNode(eNode, inner)) {
+    if (last.nodeType === 3) { const to = last === rg.endContainer ? rg.endOffset : last.length; const t = last.nodeValue.slice(0, to); r.setEnd(last, t.replace(/[\s\u200b]+$/, '').length); }
+    else r.setEndAfter(last);
+    changed = true;
+  }
+  if (!changed || r.collapsed) return;
+  const back = sl.anchorNode === rg.endContainer && sl.anchorOffset === rg.endOffset && !(rg.startContainer === rg.endContainer && rg.startOffset === rg.endOffset);
+  if (back) sl.setBaseAndExtent(r.endContainer, r.endOffset, r.startContainer, r.startOffset);
+  else sl.setBaseAndExtent(r.startContainer, r.startOffset, r.endContainer, r.endOffset);
+}
+document.addEventListener('mouseup', (e) => { if (e.button === 0 && editing) setTimeout(trimSelectionToText, 0); });
 const scheduleFlow = () => { cancelAnimationFrame(flowRaf); flowRaf = requestAnimationFrame(updateFlowEditor); };
 function fitZoom() {
   const w = $('stageWrap');
