@@ -492,6 +492,7 @@ body.focus-mode .alt-bar .alt-add { color: rgba(255,255,255,.5); }
 .page-sheet .page-no { position: absolute; right: 10px; bottom: 6px; font-size: 11px; color: #a39a8a; }
 .txt-inner .pb { height: 0; overflow: hidden; }
 .txt-inner .pg-gap { user-select: none; }
+.thumbs.titles .trow .tr-pages { flex: none; font-size: 10px; color: #6b5224; background: #f3ead6; border-radius: 4px; padding: 0 5px; }
 .frame .page-badge { position: absolute; left: 4px; bottom: 4px; font-size: 10px; background: rgba(60,50,30,.78); color: #fff; border-radius: 4px; padding: 0 5px; line-height: 16px; }
 .tbl-grip { position: absolute; z-index: 20; display: flex; flex-direction: column; gap: 3px; }
 .tbl-grip button { width: 24px; height: 24px; border: 1px solid #c9bfae; background: #fffaf0; color: #6b5224; font-size: 13px; border-radius: 6px; padding: 0; cursor: grab; box-shadow: 0 1px 3px rgba(0,0,0,.12); }

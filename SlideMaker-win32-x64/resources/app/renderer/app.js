@@ -283,9 +283,14 @@ function setupTableGrip() {
     if (drag) return;
     const t = !tplMode && e.target.closest?.('.el.flow table');
     if (t) { clearTimeout(hideT); cur = t; place(); }
-    else if (!e.target.closest?.('#tblGrip') && cur) { clearTimeout(hideT); hideT = setTimeout(() => { if (!drag) { grip.classList.add('hidden'); cur = null; } }, 500); }
+    else if (!e.target.closest?.('#tblGrip') && cur) hideSoon();
   });
-  wrap.addEventListener('scroll', () => { if (cur && !drag) place(); });
+  // 마우스가 표(또는 손잡이) 위에 있을 때만 보임 — 벗어나면 곧 숨김 (표→손잡이로 옮겨 갈 짧은 틈만 기다림)
+  const hideSoon = () => { clearTimeout(hideT); hideT = setTimeout(() => { if (!drag) { grip.classList.add('hidden'); cur = null; } }, 150); };
+  wrap.addEventListener('mouseleave', () => { if (cur) hideSoon(); });
+  grip.addEventListener('mouseenter', () => clearTimeout(hideT));
+  grip.addEventListener('mouseleave', (e) => { if (!e.relatedTarget?.closest?.('.el.flow table')) hideSoon(); });
+  wrap.addEventListener('scroll', () => { if (cur && !drag) { if (cur.isConnected) place(); else { grip.classList.add('hidden'); cur = null; } } });
   grip.addEventListener('mousedown', (e) => {
     e.preventDefault(); e.stopPropagation();
     if (!cur) return;
@@ -441,7 +446,7 @@ function makeTitleRow(s, i) {
   t.className = 'thumb trow' + (i === cur ? ' cur' : '') + (s.hidden ? ' hidden-slide' : '') + (splitOn && splitT?.id === s.id ? ' split-other' : '');
   t.dataset.i = i; t.draggable = true;
   const full = slideTitleText(s), tx = shortTitle(full);
-  t.innerHTML = `<span class="tnum">${i + 1}</span><span class="ttl${tx ? '' : ' none'}">${esc(tx || '(제목 없음)')}</span>${s.alts?.length > 1 ? `<span class="tr-alt">${esc(s.alts[altCurOf(s)].name)}</span>` : ''}${s.hidden ? '<span class="tr-alt">숨김</span>' : ''}`;
+  t.innerHTML = `<span class="tnum">${i + 1}</span><span class="ttl${tx ? '' : ' none'}">${esc(tx || '(제목 없음)')}</span>${s.alts?.length > 1 ? `<span class="tr-alt">${esc(s.alts[altCurOf(s)].name)}</span>` : ''}${s.hidden ? '<span class="tr-alt">숨김</span>' : ''}${!tplMode && flowEl(s) ? `<span class="tr-pages" title="원고 쪽 수">${flowPageCount(doc, s)}쪽</span>` : ''}`;
   t.title = full || '(제목 없음)';
   return t;
 }
@@ -460,7 +465,7 @@ function makeThumb(s, i) {
   f.appendChild(r);
   if (!tplMode && flowEl(s)) {   // 원고 쪽 수
     const np = flowPageCount(doc, s);
-    if (np > 1) { const b = document.createElement('span'); b.className = 'page-badge'; b.textContent = `📝 ${np}쪽`; b.title = `원고가 ${np}쪽으로 이어져요`; f.appendChild(b); }
+    { const b = document.createElement('span'); b.className = 'page-badge'; b.textContent = `📝 ${np}쪽`; b.title = np > 1 ? `원고가 ${np}쪽으로 이어져요` : '원고 1쪽'; f.appendChild(b); }
   }
   if (!tplMode && s.alts?.length > 1) {   // 안이 여러 개면 지금 보는 안 이름을 모서리에
     const b = document.createElement('span'); b.className = 'alt-badge';
