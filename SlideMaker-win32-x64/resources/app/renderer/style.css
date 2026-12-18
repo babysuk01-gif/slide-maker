@@ -451,3 +451,26 @@ body.focus-mode .alt-bar .alt-add { color: rgba(255,255,255,.5); }
 .card-head:hover .ch-edit { opacity: 1; }
 .card-head .ch-edit:hover { color: #6b5224; background: none; }
 .workspace.sorter .card-stack:not(.open) .card-head { max-width: 100%; }
+
+/* 목록 "제목만" 보기 (2026-12-18) */
+.list-mode { display: inline-flex; gap: 1px; }
+.list-mode .st-btn { font-size: 12px; padding: 1px 7px; border-radius: 5px; color: var(--muted); }
+.list-mode .st-btn.on { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.thumbs.titles .thumb.trow { display: flex; align-items: baseline; gap: 6px; margin: 0 0 2px; padding: 5px 6px 5px 0; border-radius: 6px; cursor: default; }
+.thumbs.titles .trow:hover { background: #efece5; }
+.thumbs.titles .trow.cur { background: var(--accent-soft); }
+.thumbs.titles .trow .tnum { padding-top: 0; flex: none; }
+.thumbs.titles .trow .ttl { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; color: var(--text); word-break: keep-all; overflow-wrap: anywhere; }
+.thumbs.titles .trow.cur .ttl { font-weight: 700; color: var(--accent); }
+.thumbs.titles .trow .ttl.none { color: var(--muted); font-style: italic; }
+.thumbs.titles .trow.hidden-slide .ttl { opacity: .5; }
+.thumbs.titles .trow .tr-alt { flex: none; font-size: 10px; color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 0 5px; }
+.thumbs.titles .trow.split-other { outline: 1px dashed var(--accent); }
+.thumbs.titles .trow.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+.thumbs.titles .trow.drop-after { box-shadow: 0 2px 0 var(--accent); }
+.thumbs.titles .trow.drop-into { box-shadow: inset 0 0 0 2px #c9a85c; }
+.thumbs.titles .card-stack { margin-bottom: 4px; }
+.thumbs.titles .card-head { margin-left: 4px; }
+.thumbs.titles .card-head .ch-name { white-space: normal; }
+.thumbs.titles .card-stack.open .trow { margin-left: 14px; }
+.thumbs.titles .card-stack.open::before { left: 10px; top: 34px; }

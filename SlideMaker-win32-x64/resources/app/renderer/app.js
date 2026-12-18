@@ -283,7 +283,25 @@ function zoomThumbs(dir) {
   renderThumbs();
   requestAnimationFrame(() => { if (view === 'normal') { applyZoom(); drawSelection(); } });
 }
+// 목록을 "제목만"으로 보기 (2026-12-18 사용자: 왼쪽 목록에서 카드·슬라이드 제목을 전부 한눈에). 기본 보기에서만, 여러 슬라이드 보기는 그림 그대로
+let listMode = localStorage.getItem('listMode') === 'title' ? 'title' : 'pic';
+const titleList = () => listMode === 'title' && view === 'normal' && !tplMode;
+function setListMode(m) {
+  listMode = m; localStorage.setItem('listMode', m);
+  $('listPic').classList.toggle('on', m === 'pic'); $('listTitle').classList.toggle('on', m === 'title');
+  renderThumbs();
+}
+function makeTitleRow(s, i) {
+  const t = document.createElement('div');
+  t.className = 'thumb trow' + (i === cur ? ' cur' : '') + (s.hidden ? ' hidden-slide' : '') + (splitOn && splitT?.id === s.id ? ' split-other' : '');
+  t.dataset.i = i; t.draggable = true;
+  const tx = slideTitleText(s);
+  t.innerHTML = `<span class="tnum">${i + 1}</span><span class="ttl${tx ? '' : ' none'}">${esc(tx || '(제목 없음)')}</span>${s.alts?.length > 1 ? `<span class="tr-alt">${esc(s.alts[altCurOf(s)].name)}</span>` : ''}${s.hidden ? '<span class="tr-alt">숨김</span>' : ''}`;
+  t.title = tx || '(제목 없음)';
+  return t;
+}
 function makeThumb(s, i) {
+  if (titleList()) return makeTitleRow(s, i);
   const t = document.createElement('div');
   t.className = 'thumb' + (i === cur ? ' cur' : '') + (s.hidden ? ' hidden-slide' : '') + (splitOn && !tplMode && splitT?.id === s.id ? ' split-other' : '');
   t.dataset.i = i; t.draggable = true;
@@ -344,6 +362,7 @@ function renderThumbs() {
   clearTimeout(thumbTimer);
   const box = $('thumbs');
   lastTW = thumbWidth();
+  box.classList.toggle('titles', titleList());
   const out = [];
   for (const r of cardRuns()) {
     if (!r.card || tplMode) { for (let i = r.start; i <= r.end; i++) out.push(makeThumb(doc.slides[i], i)); continue; }
@@ -358,6 +377,7 @@ function renderThumbs() {
     head.title = `${title}\n누르면 ${open ? '접기 (한 장처럼 겹쳐 보기)' : '펼치기 (안에 든 슬라이드 다 보기)'} · ✎ 제목 바꾸기`;
     st.appendChild(head);
     if (open) for (let i = r.start; i <= r.end; i++) st.appendChild(makeThumb(doc.slides[i], i));
+    else if (titleList()) { /* 제목만 보기: 접힌 카드는 머리줄(카드 제목)만 */ }
     else {
       const top = inside ? cur : r.start;
       const t = makeThumb(doc.slides[top], top);
@@ -2506,6 +2526,7 @@ function buildMenu(name, p) {
       break;
     case 'view':
       add(mi('집중 모드', () => setFocusMode(!focusMode), { check: focusMode, key: 'F11' }), hr(),
+        mi('목록: 미리 보기 그림', () => setListMode('pic'), { check: listMode === 'pic' }), mi('목록: 제목만', () => setListMode('title'), { check: listMode === 'title', key: 'Ctrl+Shift+L' }), hr(),
         mi('기본', () => setView('normal'), { check: view === 'normal' }), mi('여러 슬라이드', () => setView('sorter'), { check: view === 'sorter' }), hr(),
         mi('분할 보기 (두 창)', () => setSplit(!splitOn), { check: splitOn, key: 'Ctrl+\\', disabled: !!tplMode }), hr(),
         mi('도구 모음', () => setToolbarHidden(!toolbarHidden), { check: !toolbarHidden, key: 'Ctrl+F1' }),
@@ -2869,6 +2890,9 @@ function setupEvents() {
   // 목록 크기: Ctrl+휠, 상태 표시줄 −/+, 오른쪽 끝 끌기
   th.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); zoomThumbs(e.deltaY < 0 ? 1 : -1); }, { passive: false });
   $('thumbSmaller').onclick = () => zoomThumbs(-1);
+  $('listPic').onclick = () => setListMode('pic');
+  $('listTitle').onclick = () => setListMode('title');
+  $('listPic').classList.toggle('on', listMode === 'pic'); $('listTitle').classList.toggle('on', listMode === 'title');
   $('thumbBigger').onclick = () => zoomThumbs(1);
   const grip = $('thumbsGrip');
   grip.addEventListener('mousedown', (e) => {
@@ -2932,6 +2956,7 @@ function onKey(e) {
   if (!$('popup').classList.contains('hidden') && k === 'Escape') { closePopup(); return; }
   if (k === 'F5') { e.preventDefault(); return startShow(e.shiftKey); }
   if (k === 'F11' || (ctrl && e.shiftKey && lk === 'f')) { e.preventDefault(); return setFocusMode(!focusMode); }
+  if (ctrl && e.shiftKey && lk === 'l' && !editing) { e.preventDefault(); return setListMode(listMode === 'title' ? 'pic' : 'title'); }
   if (ctrl && k === 'F1') { e.preventDefault(); return setToolbarHidden(!toolbarHidden); }
   if (k === 'Escape' && tplMode && !editing && !sel.length && !insertMode) { exitTemplateMode(); return; }
   if (ctrl && lk === 's') { e.preventDefault(); return save(e.shiftKey); }
@@ -3039,5 +3064,5 @@ window.SM = {
   exportPptx, exportPdf, buildPptx: () => buildPptx(doc, docName()),
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
   loadDoc, setView, setFocusMode, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
-  setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, addFolder, newFileIn, renderFolders, folders: () => folderCache, cardJoinNext, cardTakeOut, cardUngroup, toggleCard, renameCard, dropIntoCard, moveSlide, zoomThumbs, thumbWidth, newAlt, switchAlt, pasteImages, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
+  setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, addFolder, newFileIn, renderFolders, folders: () => folderCache, cardJoinNext, cardTakeOut, cardUngroup, toggleCard, renameCard, setListMode, dropIntoCard, moveSlide, zoomThumbs, thumbWidth, newAlt, switchAlt, pasteImages, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
 };
