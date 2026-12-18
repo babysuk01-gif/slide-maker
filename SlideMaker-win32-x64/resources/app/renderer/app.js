@@ -261,7 +261,28 @@ function drawSelection(guides = []) {
 
 // 미리 보기
 let thumbTimer = null;
-const thumbWidth = () => (view === 'sorter' ? 250 : 160);
+// ---------- 슬라이드 목록: 폭에 딱 맞게 + 크기 조절 (2026-12-18 사용자: 잘려서 보기 흉함, 확대·축소) ----------
+// 기본 보기: 목록 폭(thumbsW, 끌기·Ctrl+휠)에 맞춰 미리 보기 크기를 계산 → 가로 스크롤·잘림 없음
+// 여러 슬라이드 보기: 원하는 크기(sorterW)로 몇 줄 들어가는지 정하고 줄을 꽉 채우게 나눔
+let thumbsW = clamp(+localStorage.getItem('thumbsW') || 220, 150, 520);
+let sorterW = clamp(+localStorage.getItem('sorterW') || 250, 100, 900);
+let lastTW = 0;
+function thumbWidth() {
+  const cw = $('thumbs').clientWidth;   // 세로 스크롤 막대는 빼고 잰 폭
+  if (view === 'sorter') {
+    const W = (cw || 900) - 48, gap = 18, item = sorterW + 4;   // 칸 하나 = 미리 보기 + 테두리 4
+    const cols = Math.max(1, Math.floor((W + gap) / (item + gap)));
+    return Math.max(80, Math.floor((W - gap * (cols - 1)) / cols) - 4 - 1);
+  }
+  return Math.max(60, (cw || thumbsW) - 52);   // 여백 14 + 번호 24 + 테두리 4 + 카드 겹침 자리 10
+}
+function applyThumbsW() { $('workspace').style.setProperty('--thumbsW', thumbsW + 'px'); }
+function zoomThumbs(dir) {
+  if (view === 'sorter') { sorterW = clamp(Math.round(sorterW * (dir > 0 ? 1.15 : 1 / 1.15)), 100, 900); localStorage.setItem('sorterW', sorterW); }
+  else { thumbsW = clamp(thumbsW + dir * 30, 150, 520); localStorage.setItem('thumbsW', thumbsW); applyThumbsW(); }
+  renderThumbs();
+  requestAnimationFrame(() => { if (view === 'normal') { applyZoom(); drawSelection(); } });
+}
 function makeThumb(s, i) {
   const t = document.createElement('div');
   t.className = 'thumb' + (i === cur ? ' cur' : '') + (s.hidden ? ' hidden-slide' : '') + (splitOn && !tplMode && splitT?.id === s.id ? ' split-other' : '');
@@ -282,17 +303,96 @@ function makeThumb(s, i) {
   t.appendChild(f);
   return t;
 }
+// ---------- 카드 묶음 (2026-12-18 사용자: 색인카드처럼 여러 장을 한 카드에 묶기) ----------
+// 슬라이드에 s.card = 카드 id. 이어진 슬라이드가 같은 id면 한 카드(2장 이상일 때만). 접으면 한 장처럼 겹쳐 보이고, 펼치면 묶음 안에 다 보임.
+// 슬라이드 쇼·내보내기·순서는 그대로 (보여 주는 방식만). 펼침 상태는 이 컴퓨터에서만 기억(openCards).
+const openCards = new Set(JSON.parse(localStorage.getItem('openCards') || '[]'));
+const saveOpenCards = () => localStorage.setItem('openCards', JSON.stringify([...openCards].slice(-300)));
+function cardRuns() {   // [{card, start, end}] — card가 없거나 1장이면 card:null
+  const out = [];
+  for (let i = 0; i < doc.slides.length; ) {
+    const c = doc.slides[i].card;
+    let j = i + 1;
+    while (c && j < doc.slides.length && doc.slides[j].card === c) j++;
+    out.push({ card: j - i > 1 ? c : null, start: i, end: j - 1 });
+    i = j;
+  }
+  return out;
+}
+const runOf = (i) => cardRuns().find((r) => i >= r.start && i <= r.end);
+function thumbEl(i) { return $('thumbs').querySelector(`.thumb[data-i="${i}"]`); }
 function renderThumbs() {
   clearTimeout(thumbTimer);
   const box = $('thumbs');
-  box.replaceChildren(...doc.slides.map(makeThumb));
-  box.children[cur]?.scrollIntoView({ block: 'nearest' });
+  lastTW = thumbWidth();
+  const out = [];
+  for (const r of cardRuns()) {
+    if (!r.card || tplMode) { for (let i = r.start; i <= r.end; i++) out.push(makeThumb(doc.slides[i], i)); continue; }
+    const n = r.end - r.start + 1, open = openCards.has(r.card), inside = cur >= r.start && cur <= r.end;
+    const st = document.createElement('div');
+    st.className = 'card-stack' + (open ? ' open' : '') + (inside ? ' has-cur' : '');
+    st.dataset.card = r.card;
+    const head = document.createElement('div');
+    head.className = 'card-head';
+    head.innerHTML = `<span class="ch-ic">🗂</span><span class="ch-txt">카드 ${n}장 <small>${r.start + 1}–${r.end + 1}</small></span><span class="ch-tog">${open ? '접기 ▴' : '펼치기 ▾'}</span>`;
+    head.title = open ? '카드 접기 (한 장처럼 겹쳐 보기)' : '카드 펼치기 (안에 든 슬라이드 다 보기)';
+    st.appendChild(head);
+    if (open) for (let i = r.start; i <= r.end; i++) st.appendChild(makeThumb(doc.slides[i], i));
+    else {
+      const top = inside ? cur : r.start;
+      const t = makeThumb(doc.slides[top], top);
+      t.classList.add('stack-top');
+      t.querySelector('.tnum').innerHTML = `${r.start + 1}<span class="hid">~${r.end + 1}</span>`;
+      const b = document.createElement('span'); b.className = 'card-badge';
+      b.textContent = inside ? `${cur - r.start + 1}/${n}` : `${n}장`;
+      t.querySelector('.frame').appendChild(b);
+      st.appendChild(t);
+    }
+    out.push(st);
+  }
+  box.replaceChildren(...out);
+  (thumbEl(cur) || box.querySelector('.card-stack.has-cur'))?.scrollIntoView({ block: 'nearest' });
+}
+function toggleCard(id, force) {
+  const on = force ?? !openCards.has(id);
+  on ? openCards.add(id) : openCards.delete(id);
+  saveOpenCards(); renderThumbs();
+}
+// 지금 슬라이드를 다음 슬라이드(또는 그 카드)와 한 카드로
+function cardJoinNext() {
+  if (tplMode) return;
+  const r = runOf(cur), nx = r.end + 1;
+  if (nx >= doc.slides.length) { toast('아래에 묶을 슬라이드가 없어요'); return; }
+  const nr = runOf(nx);
+  change(() => {
+    const id = S().card && r.card ? S().card : doc.slides[nx].card && nr.card ? doc.slides[nx].card : uid();
+    for (let i = r.start; i <= nr.end; i++) doc.slides[i].card = id;
+    openCards.add(id); saveOpenCards();
+  });
+  toast('한 카드로 묶었어요');
+}
+// 지금 슬라이드만 카드에서 빼기 (카드 바로 뒤로 옮김 → 카드가 둘로 갈라지지 않게)
+function cardTakeOut() {
+  const r = runOf(cur);
+  if (!r.card) return;
+  change(() => {
+    const [s] = doc.slides.splice(cur, 1);
+    s.card = null;
+    doc.slides.splice(r.end, 0, s);
+    cur = r.end; sel = [];
+  });
+}
+function cardUngroup() {
+  const r = runOf(cur);
+  if (!r.card) return;
+  change(() => { for (let i = r.start; i <= r.end; i++) doc.slides[i].card = null; });
+  toast('카드를 풀었어요 (슬라이드는 그대로)');
 }
 function scheduleThumb() {
   clearTimeout(thumbTimer);
   thumbTimer = setTimeout(() => {
-    const old = $('thumbs').children[cur];
-    if (old) old.replaceWith(makeThumb(S(), cur)); else renderThumbs();
+    const old = thumbEl(cur);
+    if (old && !old.closest('.card-stack:not(.open)')) old.replaceWith(makeThumb(S(), cur)); else renderThumbs();
     renderSplit();
   }, 200);
 }
@@ -903,7 +1003,7 @@ function addSlide(kind) {
     const L = S().layout, first = templates.slides[0];
     kind = !L || L === first.id || !tplById(L) ? (templates.slides[1] || first).id : L;
   }
-  change(() => { doc.slides.splice(cur + 1, 0, makeSlide(doc, kind)); cur++; sel = []; });
+  change(() => { const s = makeSlide(doc, kind); if (S().card && runOf(cur).card) s.card = S().card; doc.slides.splice(cur + 1, 0, s); cur++; sel = []; });   // 카드 안에서 만들면 같은 카드로
 }
 function dupSlide() {
   if (editing) finishEdit(true);
@@ -1255,7 +1355,31 @@ function setupSplit() {
 function moveSlide(from, to) {
   if (to > from) to--;
   if (to === from) return;
-  change(() => { const [s] = doc.slides.splice(from, 1); doc.slides.splice(to, 0, s); cur = to; sel = []; });
+  change(() => {
+    const [s] = doc.slides.splice(from, 1);
+    doc.slides.splice(to, 0, s);
+    // 옮긴 곳 앞뒤가 같은 카드면 그 카드에 들어감, 아니면 카드에서 빠짐
+    const a = doc.slides[to - 1]?.card, b = doc.slides[to + 1]?.card;
+    s.card = a && a === b ? a : s.card && (s.card === a || s.card === b) ? s.card : null;
+    cur = to; sel = [];
+  });
+}
+// 끌어서 다른 슬라이드 위(가운데)에 놓으면: 그 슬라이드의 카드 맨 끝에 넣음 (카드가 없으면 둘로 새 카드)
+function dropIntoCard(from, target) {
+  if (from === target || tplMode) return;
+  change(() => {
+    const t = doc.slides[target];
+    const id = t.card && runOf(target).card ? t.card : uid();
+    t.card = id;
+    const [s] = doc.slides.splice(from, 1);
+    s.card = id;
+    let end = doc.slides.indexOf(t);
+    while (end + 1 < doc.slides.length && doc.slides[end + 1].card === id) end++;
+    doc.slides.splice(end + 1, 0, s);
+    cur = end + 1; sel = [];
+    openCards.add(id); saveOpenCards();
+  });
+  toast('카드에 넣었어요');
 }
 function applyLayout(kind) {
   if (editing) finishEdit(true);
@@ -1585,6 +1709,17 @@ function slideMenu(x, y) {
     p.appendChild(mi('잘라내기', () => { focusArea = 'thumbs'; sel = []; copySel(true); }));
     p.appendChild(mi('복사', () => { focusArea = 'thumbs'; sel = []; copySel(false); }));
     p.appendChild(mi('붙여넣기', paste));
+    p.appendChild(hr());
+    const rc = runOf(cur);
+    p.appendChild(sub('🗂 카드 (여러 장 묶기)', (q) => {
+      q.appendChild(mi(rc.card ? '아래 슬라이드도 이 카드에 넣기' : '아래 슬라이드와 한 카드로 묶기', cardJoinNext));
+      if (rc.card) {
+        q.appendChild(mi(openCards.has(rc.card) ? '카드 접기' : '카드 펼치기', () => toggleCard(rc.card)));
+        q.appendChild(mi('이 슬라이드만 카드에서 빼기', cardTakeOut));
+        q.appendChild(mi('카드 풀기 (묶음만 없앰)', cardUngroup));
+      }
+      q.appendChild(ptitle('슬라이드를 끌어 다른 슬라이드 가운데에 놓아도 묶여요'));
+    }));
     p.appendChild(hr());
     p.appendChild(mi(S().hidden ? '슬라이드 숨기기 취소' : '슬라이드 숨기기', toggleHidden));
     p.appendChild(mi(`휴지통…${doc.trash?.length ? ` (${doc.trash.length})` : ''}`, openTrash));
@@ -2667,6 +2802,8 @@ function setupEvents() {
   let dragFrom = null;
   th.addEventListener('mousedown', (e) => {
     focusArea = 'thumbs';
+    const hd = e.target.closest('.card-head');
+    if (hd) { e.preventDefault(); toggleCard(hd.parentElement.dataset.card); return; }
     const t = e.target.closest('.thumb');
     if (t && +t.dataset.i !== cur) goSlide(+t.dataset.i);
     else if (t) { if (editing) finishEdit(); sel = []; drawSelection(); updateRibbon(); }
@@ -2678,23 +2815,49 @@ function setupEvents() {
     else openPopup(null, (p) => { p.appendChild(mi('새 슬라이드', () => addSlide())); p.appendChild(mi('붙여넣기', paste)); }, { x: e.clientX, y: e.clientY });
   });
   th.addEventListener('dragstart', (e) => { const t = e.target.closest('.thumb'); if (!t) return; dragFrom = +t.dataset.i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-slide', String(dragFrom)); });
-  const dropAfter = (e, t) => { const r = t.getBoundingClientRect(); return view === 'sorter' ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2; };
+  // 놓는 자리: 앞쪽 1/3 = 앞에, 뒤쪽 1/3 = 뒤에, 가운데 = 그 슬라이드와 한 카드로 (접힌 카드면 그 카드 끝에)
+  const dropZone = (e, t) => {
+    const r = t.getBoundingClientRect();
+    const f = view === 'sorter' ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height;
+    return !tplMode && f > 0.3 && f < 0.7 ? 'into' : f >= 0.5 ? 'after' : 'before';
+  };
+  const clearDrop = () => th.querySelectorAll('.drop-before,.drop-after,.drop-into').forEach((x) => x.classList.remove('drop-before', 'drop-after', 'drop-into'));
   th.addEventListener('dragover', (e) => {
     if (dragFrom == null) return;
     e.preventDefault();
-    th.querySelectorAll('.drop-before,.drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+    clearDrop();
     const t = e.target.closest('.thumb');
-    if (t) t.classList.add(dropAfter(e, t) ? 'drop-after' : 'drop-before');
+    if (t && +t.dataset.i !== dragFrom) t.classList.add('drop-' + dropZone(e, t));
   });
   th.addEventListener('drop', (e) => {
     if (dragFrom == null) return;
     e.preventDefault();
     const t = e.target.closest('.thumb');
-    const to = t ? +t.dataset.i + (dropAfter(e, t) ? 1 : 0) : doc.slides.length;
-    const from = dragFrom; dragFrom = null;
+    const from = dragFrom; dragFrom = null; clearDrop();
+    if (t && dropZone(e, t) === 'into') return dropIntoCard(from, +t.dataset.i);
+    let to = t ? +t.dataset.i + (dropZone(e, t) === 'after' ? 1 : 0) : doc.slides.length;
+    // 접힌 카드 뒤에 놓으면 카드 전체 뒤로
+    if (t?.classList.contains('stack-top') && dropZone(e, t) === 'after') to = runOf(+t.dataset.i).end + 1;
+    if (t?.classList.contains('stack-top') && dropZone(e, t) === 'before') to = runOf(+t.dataset.i).start;
     moveSlide(from, to);
   });
-  th.addEventListener('dragend', () => { dragFrom = null; th.querySelectorAll('.drop-before,.drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after')); });
+  th.addEventListener('dragend', () => { dragFrom = null; clearDrop(); });
+  // 목록 크기: Ctrl+휠, 상태 표시줄 −/+, 오른쪽 끝 끌기
+  th.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); zoomThumbs(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+  $('thumbSmaller').onclick = () => zoomThumbs(-1);
+  $('thumbBigger').onclick = () => zoomThumbs(1);
+  const grip = $('thumbsGrip');
+  grip.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    const x0 = e.clientX, w0 = thumbsW;
+    const mv = (m) => { thumbsW = clamp(w0 + m.clientX - x0, 150, 520); applyThumbsW(); };
+    const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); localStorage.setItem('thumbsW', thumbsW); renderThumbs(); applyZoom(); drawSelection(); };
+    addEventListener('mousemove', mv); addEventListener('mouseup', up);
+  });
+  grip.addEventListener('dblclick', () => { thumbsW = 220; localStorage.setItem('thumbsW', thumbsW); applyThumbsW(); renderThumbs(); applyZoom(); drawSelection(); });
+  applyThumbsW();
+  // 목록 폭이 바뀌면(창 크기·스크롤 막대) 미리 보기를 다시 맞춤
+  new ResizeObserver(() => { if (thumbWidth() !== lastTW) renderThumbs(); }).observe(th);
 
   // 노트
   let notesUndo = false;
@@ -2840,5 +3003,5 @@ window.SM = {
   exportPptx, exportPdf, buildPptx: () => buildPptx(doc, docName()),
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
   loadDoc, setView, setFocusMode, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
-  setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, addFolder, newFileIn, renderFolders, folders: () => folderCache, newAlt, switchAlt, pasteImages, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
+  setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, addFolder, newFileIn, renderFolders, folders: () => folderCache, cardJoinNext, cardTakeOut, cardUngroup, toggleCard, dropIntoCard, moveSlide, zoomThumbs, thumbWidth, newAlt, switchAlt, pasteImages, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
 };

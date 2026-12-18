@@ -108,7 +108,7 @@ button.sm.color-btn span { margin-top: -5px; font-weight: 600; }
 
 /* 작업 영역 */
 .workspace { flex: 1; display: flex; min-height: 0; margin-top: 6px; }
-.thumbs { width: 196px; flex: none; overflow-y: auto; padding: 6px 10px 30px 4px; outline: none; }
+.thumbs { width: var(--thumbsW, 220px); flex: none; overflow-y: auto; overflow-x: hidden; padding: 6px 10px 30px 4px; outline: none; }
 .thumb { display: flex; gap: 4px; margin-bottom: 12px; align-items: flex-start; }
 .thumb .tnum { width: 20px; text-align: right; color: var(--muted); font-size: 11px; padding-top: 2px; flex: none; }
 .thumb .tnum .hid { display: block; font-size: 9px; color: var(--accent); }
@@ -399,3 +399,43 @@ body.focus-mode .alt-bar .alt-add { color: rgba(255,255,255,.5); }
 .ff-when { color: var(--muted); font-size: 11px; white-space: nowrap; min-width: 70px; text-align: right; }
 .fold-file.cur .ff-when { color: var(--accent); font-weight: 600; }
 .fold-more { align-self: flex-start; border: 0; background: none; color: var(--accent); font-size: 12px; padding: 6px 8px; }
+
+/* 슬라이드 목록 폭 조절 손잡이·크기 버튼 (2026-12-18) */
+.thumbs-grip { width: 5px; flex: none; cursor: col-resize; margin-left: -3px; z-index: 3; }
+.thumbs-grip:hover { background: linear-gradient(90deg, transparent 1px, #a9c6bd 1px, #a9c6bd 3px, transparent 3px); }
+.workspace.sorter .thumbs-grip, body.focus-mode .thumbs-grip { display: none; }
+.workspace.sorter .thumbs { overflow-x: hidden; }
+.thumb-zoom { display: inline-flex; align-items: center; gap: 1px; color: var(--muted); font-size: 12px; }
+.thumb-zoom .st-btn { min-width: 22px; }
+
+/* 카드 묶음 (색인카드) */
+.card-stack { margin-bottom: 12px; }
+.card-head { display: flex; align-items: center; gap: 5px; margin: 0 0 4px 24px; padding: 2px 7px; border-radius: 6px; font-size: 11px; color: #8a6d3b; background: #f6efe0; cursor: pointer; user-select: none; }
+.card-head:hover { background: #efe3c8; }
+.card-head .ch-txt { flex: 1; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-head small { font-weight: 400; color: #a88d5c; margin-left: 3px; }
+.card-head .ch-tog { color: #a88d5c; white-space: nowrap; }
+.card-stack .thumb { margin-bottom: 8px; }
+.card-stack .thumb.stack-top { margin-bottom: 14px; }
+/* 접힌 카드: 뒤에 카드 두 장이 겹친 것처럼 */
+.thumb.stack-top .frame { overflow: visible; box-shadow: 0 0 0 1px var(--line-2), 4px 4px 0 -1px #fff, 4px 4px 0 0 #d9cfba, 8px 8px 0 -1px #fdfaf3, 8px 8px 0 0 #d9cfba; }
+.thumb.stack-top.cur .frame { box-shadow: 4px 4px 0 -1px #fff, 4px 4px 0 0 #b8ccc5, 8px 8px 0 -1px #fdfaf3, 8px 8px 0 0 #b8ccc5; }
+.thumb.stack-top .frame .slide-render { clip-path: inset(0); }
+.card-badge { position: absolute; left: 4px; bottom: 4px; z-index: 2; padding: 1px 6px; border-radius: 4px; background: #8a6d3b; color: #fff; font-size: 10px; font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+/* 펼친 카드: 왼쪽에 카드 띠 */
+.card-stack.open { position: relative; }
+.card-stack.open::before { content: ''; position: absolute; left: 18px; top: 22px; bottom: 6px; width: 3px; border-radius: 2px; background: #e2d3ae; }
+.card-stack.has-cur .card-head { background: #efe3c8; }
+.thumb.drop-into .frame { box-shadow: 0 0 0 3px #c9a85c; }
+/* 여러 슬라이드 보기에서 카드 */
+.workspace.sorter .card-stack { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; margin: 0; padding: 6px; border-radius: 10px; }
+.workspace.sorter .card-stack.open { background: #f6efe0; max-width: 100%; }
+.workspace.sorter .card-stack.open::before { display: none; }
+.workspace.sorter .card-stack.open .card-head { flex-basis: 100%; margin: 0; background: none; padding: 0 2px; }
+/* 접힌 카드는 다른 슬라이드와 윗줄이 맞게 이름표를 아래에 */
+.workspace.sorter .card-stack:not(.open) { flex-direction: column-reverse; align-items: center; gap: 2px; padding: 0; }
+.workspace.sorter .card-stack:not(.open) .card-head { margin: 0; }
+.workspace.sorter .card-stack .thumb { margin: 0; }
+.workspace.sorter .thumbs { align-items: flex-start; }
+.thumb.stack-top .tnum .hid { color: var(--muted); }
+.workspace.sorter .thumb.stack-top .tnum .hid { display: inline; }
