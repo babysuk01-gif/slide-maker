@@ -232,9 +232,78 @@ export function renderSlide(doc, s, opts = {}) {
   d.style.width = doc.w + 'px';
   d.style.height = doc.h + 'px';
   d.style.background = slideBg(doc, s);
+  // 원고 쪽 나누기: opts.page = 몇 번째 쪽(0부터). 첫 쪽은 다른 개체도, 다음 쪽부터는 원고 글만
+  const fe = opts.page != null ? flowEl(s) : null;
+  const pages = fe ? flowPages(doc, s) : null;
+  const pg = pages ? Math.min(opts.page, pages.length - 1) : 0;
   for (const el of s.elements) {
     if (el.ph && isEmptyHtml(el.html) && !opts.showPlaceholders) continue;
-    d.appendChild(renderElement(doc, el, { editor: opts.showPlaceholders, index: opts.index }));
+    if (pages && pg > 0 && el !== fe) continue;
+    const n = renderElement(doc, el, { editor: opts.showPlaceholders, index: opts.index });
+    if (pages && el === fe) clipFlow(n, el, pages[pg], pg === 0 ? el.y : FLOW_MT);
+    d.appendChild(n);
   }
   return d;
+}
+
+// ---------- 원고 (2026-12-18 사용자: 글상자 대신 원고지처럼 바로 쓰기, 넘치면 아래로 다음 쪽) ----------
+// 슬라이드 안 flow:true 글이 원고 본문. 글이 쪽을 넘으면 줄 사이에서 끊어 다음 쪽으로 (쇼·PDF·pptx는 쪽마다 따로, 편집 화면은 아래로 이어서)
+export const FLOW_MT = 40, FLOW_MB = 36;   // 다음 쪽 위 여백, 모든 쪽 아래 여백
+export const flowEl = (s) => s?.elements?.find((e) => e.flow && e.type === 'text') || null;
+// 글이 든 노드에서 줄 위치 [{top,bottom}] (노드 맨 위 = 0, 슬라이드 단위)
+export function measureLines(node, scale = 1) {
+  const base = node.getBoundingClientRect();
+  const rects = [];
+  const inner = node.querySelector('.txt-inner') || node;
+  const tw = document.createTreeWalker(inner, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  const rg = document.createRange();
+  for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+    if (n.nodeType === 3) { if (!n.nodeValue.trim()) continue; rg.selectNodeContents(n); rects.push(...rg.getClientRects()); }
+    else if (n.tagName === 'BR' || n.tagName === 'IMG' || n.tagName === 'TR' || n.tagName === 'HR') rects.push(n.getBoundingClientRect());
+  }
+  const ls = rects.filter((r) => r.height > 0).map((r) => ({ top: (r.top - base.top) / scale, bottom: (r.bottom - base.top) / scale })).sort((a, b) => a.top - b.top);
+  const out = [];
+  for (const r of ls) {
+    const last = out[out.length - 1];
+    if (last && r.top < last.bottom - Math.min(4, (last.bottom - last.top) / 2)) last.bottom = Math.max(last.bottom, r.bottom);
+    else out.push({ ...r });
+  }
+  return out;
+}
+// 줄 위치로 쪽 나누기 → 쪽마다 [시작, 끝) (글 상자 안 위치). 마지막 쪽 끝은 Infinity
+export function pagesFromLines(doc, el, lines) {
+  const pages = [];
+  let start = 0, end = doc.h - FLOW_MB - el.y;
+  const room = doc.h - FLOW_MB - FLOW_MT;
+  for (const ln of lines) {
+    if (ln.bottom <= end + 0.5 || ln.top <= start + 0.5) continue;
+    pages.push([start, ln.top]);
+    start = ln.top; end = start + room;
+  }
+  pages.push([start, Infinity]);
+  return pages;
+}
+const flowCache = new Map();
+export function flowPages(doc, s) {
+  const el = flowEl(s);
+  if (!el) return [[0, Infinity]];
+  const key = doc.w + 'x' + doc.h + '|' + (doc.theme || '') + '|' + JSON.stringify(el);
+  if (flowCache.has(key)) return flowCache.get(key);
+  const host = document.createElement('div');
+  host.style.cssText = `position:fixed;left:-99999px;top:0;width:${doc.w}px;height:${doc.h}px;visibility:hidden;contain:layout`;
+  const n = renderElement(doc, el, {});
+  host.appendChild(n); document.body.appendChild(host);
+  const pages = pagesFromLines(doc, el, measureLines(n, 1));
+  host.remove();
+  if (flowCache.size > 200) flowCache.clear();
+  flowCache.set(key, pages);
+  return pages;
+}
+export const flowPageCount = (doc, s) => (flowEl(s) ? flowPages(doc, s).length : 1);
+// 원고 노드를 한 쪽 분량만 보이게: 글 상자 안 [a,b) 부분을 슬라이드 top 위치에
+function clipFlow(n, el, [a, b], top) {
+  n.style.top = top - a + 'px';
+  const H = Math.max(el.h, b === Infinity ? 0 : b);
+  n.style.height = H + 'px';
+  n.style.clipPath = `inset(${Math.max(0, a)}px -40px ${b === Infinity ? -4000 : H - b}px -40px)`;
 }
