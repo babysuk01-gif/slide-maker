@@ -284,20 +284,35 @@ function zoomThumbs(dir) {
   requestAnimationFrame(() => { if (view === 'normal') { applyZoom(); drawSelection(); } });
 }
 // 목록을 "제목만"으로 보기 (2026-12-18 사용자: 왼쪽 목록에서 카드·슬라이드 제목을 전부 한눈에). 기본 보기에서만, 여러 슬라이드 보기는 그림 그대로
-let listMode = localStorage.getItem('listMode') === 'title' ? 'title' : 'pic';
+// 'both' = 그림 아래에 제목도 (2026-12-18 사용자: 제목과 미리 보기를 같이, 제목은 맨 처음 글, 한 문장 정도로 짧게)
+const LIST_MODES = ['pic', 'both', 'title'];
+let listMode = LIST_MODES.includes(localStorage.getItem('listMode')) ? localStorage.getItem('listMode') : 'pic';
+const bothList = () => listMode === 'both' && view === 'normal' && !tplMode;
+// 목록에 보일 제목: 첫 문장까지만, 그래도 길면 32자에서 자르고 …
+const TITLE_MAX = 32;
+function shortTitle(tx) {
+  if (!tx) return '';
+  if (tx.length <= TITLE_MAX) return tx;   // 짧으면 그대로 (물음표가 있어도)
+  const m = tx.match(/^.+?[.?!。？！…](?=\s|$)/);
+  let t = (m ? m[0] : tx).trim();
+  if (t.length > TITLE_MAX) t = t.slice(0, TITLE_MAX).trim() + '…';
+  else if (m && m[0].length < tx.length) t += ' …';
+  return t;
+}
+const syncListBtns = () => { for (const m of LIST_MODES) $({ pic: 'listPic', both: 'listBoth', title: 'listTitle' }[m]).classList.toggle('on', listMode === m); };
 const titleList = () => listMode === 'title' && view === 'normal' && !tplMode;
 function setListMode(m) {
   listMode = m; localStorage.setItem('listMode', m);
-  $('listPic').classList.toggle('on', m === 'pic'); $('listTitle').classList.toggle('on', m === 'title');
+  syncListBtns();
   renderThumbs();
 }
 function makeTitleRow(s, i) {
   const t = document.createElement('div');
   t.className = 'thumb trow' + (i === cur ? ' cur' : '') + (s.hidden ? ' hidden-slide' : '') + (splitOn && splitT?.id === s.id ? ' split-other' : '');
   t.dataset.i = i; t.draggable = true;
-  const tx = slideTitleText(s);
+  const full = slideTitleText(s), tx = shortTitle(full);
   t.innerHTML = `<span class="tnum">${i + 1}</span><span class="ttl${tx ? '' : ' none'}">${esc(tx || '(제목 없음)')}</span>${s.alts?.length > 1 ? `<span class="tr-alt">${esc(s.alts[altCurOf(s)].name)}</span>` : ''}${s.hidden ? '<span class="tr-alt">숨김</span>' : ''}`;
-  t.title = tx || '(제목 없음)';
+  t.title = full || '(제목 없음)';
   return t;
 }
 function makeThumb(s, i) {
@@ -319,6 +334,14 @@ function makeThumb(s, i) {
     f.appendChild(b);
   }
   t.appendChild(f);
+  if (bothList()) {
+    const full = slideTitleText(s), tx = shortTitle(full);
+    const c = document.createElement('div');
+    c.className = 'ttl-cap' + (tx ? '' : ' none');
+    c.textContent = tx || '(제목 없음)'; c.title = full || '';
+    c.style.width = tw + 'px';
+    t.appendChild(c);
+  }
   return t;
 }
 // ---------- 카드 묶음 (2026-12-18 사용자: 색인카드처럼 여러 장을 한 카드에 묶기) ----------
@@ -344,7 +367,7 @@ function slideTitleText(sl) {
   return t ? t.html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim() : '';
 }
 const cardName = (id) => doc.cards?.[id]?.name || '';
-const cardTitle = (r) => cardName(r.card) || slideTitleText(doc.slides[r.start]) || '제목 없는 카드';
+const cardTitle = (r) => cardName(r.card) || shortTitle(slideTitleText(doc.slides[r.start])) || '제목 없는 카드';
 async function renameCard(id) {
   const r = cardRuns().find((x) => x.card === id);
   if (!r) return;
@@ -2526,7 +2549,7 @@ function buildMenu(name, p) {
       break;
     case 'view':
       add(mi('집중 모드', () => setFocusMode(!focusMode), { check: focusMode, key: 'F11' }), hr(),
-        mi('목록: 미리 보기 그림', () => setListMode('pic'), { check: listMode === 'pic' }), mi('목록: 제목만', () => setListMode('title'), { check: listMode === 'title', key: 'Ctrl+Shift+L' }), hr(),
+        mi('목록: 미리 보기 그림', () => setListMode('pic'), { check: listMode === 'pic' }), mi('목록: 그림+제목', () => setListMode('both'), { check: listMode === 'both' }), mi('목록: 제목만', () => setListMode('title'), { check: listMode === 'title', key: 'Ctrl+Shift+L' }), hr(),
         mi('기본', () => setView('normal'), { check: view === 'normal' }), mi('여러 슬라이드', () => setView('sorter'), { check: view === 'sorter' }), hr(),
         mi('분할 보기 (두 창)', () => setSplit(!splitOn), { check: splitOn, key: 'Ctrl+\\', disabled: !!tplMode }), hr(),
         mi('도구 모음', () => setToolbarHidden(!toolbarHidden), { check: !toolbarHidden, key: 'Ctrl+F1' }),
@@ -2892,7 +2915,8 @@ function setupEvents() {
   $('thumbSmaller').onclick = () => zoomThumbs(-1);
   $('listPic').onclick = () => setListMode('pic');
   $('listTitle').onclick = () => setListMode('title');
-  $('listPic').classList.toggle('on', listMode === 'pic'); $('listTitle').classList.toggle('on', listMode === 'title');
+  $('listBoth').onclick = () => setListMode('both');
+  syncListBtns();
   $('thumbBigger').onclick = () => zoomThumbs(1);
   const grip = $('thumbsGrip');
   grip.addEventListener('mousedown', (e) => {
@@ -2956,7 +2980,7 @@ function onKey(e) {
   if (!$('popup').classList.contains('hidden') && k === 'Escape') { closePopup(); return; }
   if (k === 'F5') { e.preventDefault(); return startShow(e.shiftKey); }
   if (k === 'F11' || (ctrl && e.shiftKey && lk === 'f')) { e.preventDefault(); return setFocusMode(!focusMode); }
-  if (ctrl && e.shiftKey && lk === 'l' && !editing) { e.preventDefault(); return setListMode(listMode === 'title' ? 'pic' : 'title'); }
+  if (ctrl && e.shiftKey && lk === 'l' && !editing) { e.preventDefault(); return setListMode(LIST_MODES[(LIST_MODES.indexOf(listMode) + 1) % 3]); }
   if (ctrl && k === 'F1') { e.preventDefault(); return setToolbarHidden(!toolbarHidden); }
   if (k === 'Escape' && tplMode && !editing && !sel.length && !insertMode) { exitTemplateMode(); return; }
   if (ctrl && lk === 's') { e.preventDefault(); return save(e.shiftKey); }
