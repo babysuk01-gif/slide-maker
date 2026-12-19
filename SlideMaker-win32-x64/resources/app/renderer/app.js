@@ -641,8 +641,9 @@ function scheduleThumb() {
 }
 
 function updateStatus() { $('focusInfo').textContent = `${cur + 1} / ${doc.slides.length}`; $('stSlide').textContent = tplMode ? `템플릿 ${cur + 1}/${doc.slides.length}` : `슬라이드 ${cur + 1}/${doc.slides.length}`; }
-const docName = () => (filePath ? filePath.split(/[\\/]/).pop().replace(/\.slides$/i, '') : '프레젠테이션1');
+const docName = () => (filePath ? filePath.split(/[\\/]/).pop().replace(/\.slides$/i, '') : '프레젠테이션' + (tabs[tabNo]?.no || 1));
 function updateTitle() {
+  renderTabs();
   if (tplMode) {
     $('docName').textContent = '슬라이드 템플릿 편집';
     $('dirtyMark').textContent = '· 자동 저장됨';
@@ -2422,7 +2423,7 @@ function autosaveNow() {
   const no = changeNo, path = filePath, wasDirty = dirty;
   const dj = JSON.stringify(doc);   // 큰 파일도 한 번만 글자로 바꿈
   lastDocSize = dj.length;
-  const box = `{"doc":${dj},"filePath":${JSON.stringify(filePath)},"cur":${cur},"dirty":${dirty}}`;
+  const box = `{"doc":${dj},"filePath":${JSON.stringify(filePath)},"cur":${cur},"dirty":${dirty},${tabsBox()}}`;
   const fileText = path && wasDirty && !conflictBusy ? `{"app":"SlideMaker","v":1,"doc":${dj}}` : null;
   savingNow = true;
   saveChain = saveChain.then(async () => {
@@ -2450,7 +2451,7 @@ addEventListener('beforeunload', () => {
     if (editing) syncEdit();
     const r = tplMode || { doc, filePath, cur, dirty };
     window.api.saveSync({
-      box: JSON.stringify({ doc: r.doc, filePath: r.filePath, cur: r.cur, dirty: r.dirty && !r.filePath }),
+      box: JSON.stringify({ doc: r.doc, filePath: r.filePath, cur: r.cur, dirty: r.dirty && !r.filePath }).slice(0, -1) + ',' + tabsBox() + '}',
       path: r.dirty ? r.filePath : null,
       fileText: r.dirty && r.filePath ? JSON.stringify({ app: 'SlideMaker', v: 1, doc: r.doc }) : null,
       layouts: tplMode ? JSON.stringify({ w: doc.w, h: doc.h, slides: doc.slides }) : null,
@@ -2484,6 +2485,8 @@ window.api.onFileChangedOutside?.(async (p) => {
   if (dirty || editing) return resolveConflict();
   const r = await window.api.fileRead(p);
   const d = r && parseDocText(r.text);
+  if (p !== filePath) return;   // 읽는 사이 다른 탭으로 감 (돌아올 때 다시 읽음)
+  if (dirty || editing) return resolveConflict();
   if (!d) return;   // 아직 다 안 내려왔거나 깨짐 → 다음 변화 때
   replaceDoc(d);
   toast('다른 컴퓨터에서 고친 내용을 불러왔어요 (Ctrl+Z로 되돌리기)');
@@ -2561,11 +2564,16 @@ async function save(saveAs) {
   if (editing) finishEdit();
   const text = JSON.stringify({ app: 'SlideMaker', v: 1, doc });
   let p;
+  const no = changeNo;
+  saveBusy = true;   // 저장하는 사이 다른 탭으로 못 가게 (경로가 엉뚱한 탭에 붙지 않게)
   try { p = await window.api.fileSave({ path: filePath, text, saveAs, defaultName: docName() + '.slides' }); }
   catch (e) {
     if (cleanErr(e) === 'CHANGED_OUTSIDE') { resolveConflict(); return false; } alert('저장하지 못했어요.\n' + cleanErr(e) + '\n\n작업 내용은 앱 안 자동 보관본에 남아 있어요. 다른 곳에 "다른 이름으로 저장"을 해 보세요.'); return false; }
+  finally { saveBusy = false; }
   if (!p) return false;
-  filePath = p; dirty = false;
+  const same = findTab(p);
+  if (same >= 0 && same !== tabNo) dropTab(same);   // 다른 탭에 열린 파일 위에 덮어썼으면 그 탭은 닫음
+  filePath = p; dirty = changeNo !== no;
   addRecent(p); updateTitle(); autosaveNow(); closeBackstage();
   toast('저장했어요');
   return true;
@@ -2579,17 +2587,166 @@ async function confirmDiscard() {
 }
 function loadDoc(d, path) {
   doc = d; filePath = path; cur = 0; sel = []; editing = null; dirty = false;
-  undoStack = []; redoStack = []; undoBytes = 0; zoomMode = 'fit';
+  undoStack = []; redoStack = []; undoBytes = 0; zoomMode = 'fit'; splitT = null;
   closeBackstage(); renderAll(); updateTitle(); autosaveNow();
+}
+// ---------- 프로젝트 탭: 여러 파일을 한 창에 열어 두고 오가기 (2026-12-19) ----------
+// 지금 탭의 내용은 doc·filePath·cur·dirty·undoStack… 변수에 그대로 있고, 나머지 탭은 tabs[i]에 넣어 둠(stashTab).
+// 파일이 있는 탭은 떠나기 전에 꼭 저장을 끝냄(settle) → 넣어 둔 탭은 늘 "저장됨"이거나 "아직 파일이 없는 문서"(autosave.json에 통째로 보관).
+let tabs = [{ no: 1 }], tabNo = 0, tabBusy = false, saveBusy = false;
+const normPath = (p) => (p || '').replace(/\//g, '\\').toLowerCase();
+const tabLive = () => tplMode || { filePath, cur, dirty };
+const tabInfo = (i) => (i === tabNo ? tabLive() : tabs[i]);
+const findTab = (p) => (p ? tabs.findIndex((_, i) => normPath(tabInfo(i).filePath) === normPath(p)) : -1);
+const tabName = (i) => (tabInfo(i).filePath ? baseName(tabInfo(i).filePath) : '프레젠테이션' + tabs[i].no);
+const isBlankTab = () => !filePath && !dirty && !undoStack.length;
+function freeNo() { const used = new Set(tabs.filter((_, i) => !tabInfo(i).filePath).map((t) => t.no)); let n = 1; while (used.has(n)) n++; return n; }
+// 자동 보관본에 같이 넣을 다른 탭들 (파일이 있으면 경로만, 없으면 내용까지)
+function tabsBox() {
+  const L = tabs.map((t, i) => (i === tabNo ? `{"no":${t.no}}` : `{"no":${t.no},"filePath":${JSON.stringify(t.filePath || null)},"cur":${t.cur || 0},"dirty":${!!t.dirty}${t.json ? `,"doc":${t.json}` : ''}}`));
+  return `"tab":${tabNo},"tabs":[${L.join(',')}]`;
+}
+function restoreTabs(o) {
+  if (!Array.isArray(o.tabs) || !o.tabs[o.tab]) return;
+  const act = o.tabs[o.tab];
+  const L = o.tabs.filter((t) => t === act || t.filePath || t.doc?.slides?.length);
+  tabs = L.map((t) => (t === act ? { no: t.no || 1 } : { no: t.no || 1, filePath: t.filePath || null, cur: t.cur || 0, dirty: !!t.dirty, doc: t.doc || null, json: t.doc ? JSON.stringify(t.doc) : null, undoStack: [], redoStack: [] }));
+  tabNo = L.indexOf(act);
+}
+// 지금 탭을 떠나도 되게 마무리: 쓰던 글을 끝내고 파일 저장이 끝날 때까지 기다림
+async function settle() {
+  for (let k = 0; k < 5; k++) {
+    if (saveBusy || conflictBusy) return false;
+    if (editing) finishEdit();
+    if (!filePath || !dirty) return true;
+    await autosaveNow();
+  }
+  return false;
+}
+function stashTab() {
+  Object.assign(tabs[tabNo], { doc, filePath, cur, dirty, undoStack, redoStack, splitT, scroll: $('stageWrap').scrollTop, json: filePath ? null : JSON.stringify(doc) });
+}
+// 탭을 바꾸는 일은 한 번에 하나씩만
+async function withTabs(fn) {
+  if (tabBusy || show) return false;
+  tabBusy = true;
+  try {
+    exitTemplateMode();
+    closePopup(); setInsertMode(null);
+    return await fn();
+  } finally { tabBusy = false; renderTabs(); }
+}
+const cantLeave = () => { if (!conflictBusy) toast('지금 파일의 저장이 안 끝나서 아직 옮길 수 없어요. 계속 안 되면 다른 이름으로 저장해 보세요'); return false; };
+// 새 탭에 열기 (지금 탭이 손대지 않은 빈 문서면 그 자리에)
+const openInTab = (d, path) => withTabs(async () => {
+  if (!(await settle())) return cantLeave();
+  const old = findTab(path);
+  if (old >= 0 && old !== tabNo) dropTab(old);
+  if (old !== tabNo && !isBlankTab()) {
+    stashTab();
+    tabs.push({ no: path ? 1 : freeNo() });
+    tabNo = tabs.length - 1;
+  }
+  loadDoc(d, path);
+  return true;
+});
+const goTab = (i) => (i === tabNo ? Promise.resolve(true) : withTabs(() => switchTab(i)));
+async function switchTab(i) {
+  const t = tabs[i];
+  if (!t) return false;
+  // 넣어 둔 사이 다른 컴퓨터에서 고쳤을 수 있으니 파일을 다시 읽음
+  const r = t.filePath ? await window.api.fileRead(t.filePath).catch(() => null) : null;
+  const d = r && parseDocText(r.text);
+  if (!t.doc && !d) { toast(r ? '파일을 읽을 수 없어요. 파일 → 열기로 열면 예비본으로 되살릴 수 있어요' : '파일을 찾을 수 없어요'); return false; }
+  if (!(await settle())) return cantLeave();
+  stashTab();
+  const fresh = d && t.doc && JSON.stringify(d) !== JSON.stringify(t.doc) ? d : null;
+  activateTab(tabs.indexOf(t), t.doc || d);
+  if (fresh) { replaceDoc(fresh); toast('다른 곳에서 고친 내용을 불러왔어요 (Ctrl+Z로 되돌리기)'); }
+  else if (t.filePath && !r) toast('원래 파일을 찾을 수 없어요. 고치면 그 자리에 다시 저장돼요');
+  return true;
+}
+function activateTab(i, d) {
+  const t = tabs[i];
+  tabNo = i;
+  doc = d; filePath = t.filePath || null; dirty = !!t.dirty; cur = clamp(t.cur || 0, 0, doc.slides.length - 1);
+  undoStack = t.undoStack || []; redoStack = t.redoStack || []; undoBytes = undoStack.reduce((n, x) => n + x.length, 0);
+  sel = []; editing = null; splitT = t.splitT || null; zoomMode = 'fit';
+  const top = t.scroll || 0;
+  tabs[i] = { no: t.no };
+  closeBackstage(); renderAll(); updateTitle(); autosaveNow();
+  $('stageWrap').scrollTop = top;
+}
+function dropTab(i) { tabs.splice(i, 1); if (i < tabNo) tabNo--; }   // 지금 탭이 아닌 것만
+async function closeTab(i) {
+  const id = tabs[i];
+  if (!id) return false;
+  if (i !== tabNo) {
+    if (id.filePath || !id.dirty) return withTabs(async () => { const k = tabs.indexOf(id); if (k < 0 || k === tabNo) return false; dropTab(k); autosaveNow(); return true; });
+    if (!(await goTab(i))) return false;   // 아직 파일로 안 남긴 문서는 보여 주고 물어봄
+  }
+  return withTabs(async () => {
+    const ok = await settle();
+    if (conflictBusy || saveBusy) return false;
+    if ((!ok || dirty) && !(await confirmDiscard())) return false;
+    // 옆 탭으로 (못 여는 탭은 건너뜀). 남은 게 없으면 빈 문서 + 시작 화면
+    const order = [...tabs.keys()].filter((k) => k !== tabNo).sort((a, b) => Math.abs(a - tabNo) - Math.abs(b - tabNo) || b - a);
+    for (const k of order) {
+      const t = tabs[k];
+      const r = t.filePath ? await window.api.fileRead(t.filePath).catch(() => null) : null, d = (r && parseDocText(r.text)) || t.doc;
+      if (!d) continue;
+      if (d !== t.doc) { t.undoStack = JSON.stringify(d) === JSON.stringify(t.doc) ? t.undoStack : []; if (!t.undoStack?.length) t.redoStack = []; }
+      tabs.splice(tabNo, 1);
+      activateTab(tabs.indexOf(t), d);
+      return true;
+    }
+    tabs[tabNo] = { no: 1 };
+    loadDoc(newDocObj(), null);
+    tabs[tabNo].no = 1; updateTitle();
+    openBackstage('home');
+    return true;
+  });
+}
+let tabsSig = '';
+function renderTabs() {
+  const box = $('docTabs');
+  if (!box) return;
+  const sig = JSON.stringify([tabNo, tabs.map((_, i) => [tabName(i), tabInfo(i).filePath, !tabInfo(i).filePath && !!tabInfo(i).dirty])]);
+  if (sig === tabsSig) return;
+  tabsSig = sig;
+  box.replaceChildren();
+  tabs.forEach((t, i) => {
+    const b = document.createElement('div');
+    b.className = 'doc-tab' + (i === tabNo ? ' on' : '');
+    b.title = tabInfo(i).filePath || '아직 파일로 저장하지 않았어요 (Ctrl+S)';
+    b.innerHTML = `<span class="dt-name">${esc(tabName(i))}</span>${!tabInfo(i).filePath && tabInfo(i).dirty ? '<span class="dt-dot">●</span>' : ''}<button class="dt-x" title="이 프로젝트 닫기 (Ctrl+W)">✕</button>`;
+    b.onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };
+    b.onclick = (e) => (e.target.closest('.dt-x') ? closeTab(tabs.indexOf(t)) : goTab(tabs.indexOf(t)));
+    b.onauxclick = (e) => { if (e.button === 1) closeTab(tabs.indexOf(t)); };
+    box.appendChild(b);
+  });
+  const add = document.createElement('button');
+  add.className = 'dt-add'; add.textContent = '＋ 프로젝트 열기'; add.title = '다른 프로젝트를 새 탭에 열거나 새로 만들기';
+  add.onclick = () => { exitTemplateMode(); openBackstage('home'); };
+  box.appendChild(add);
+  box.querySelector('.doc-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 const parseDocText = (t) => { try { const o = JSON.parse(t); return o?.doc && Array.isArray(o.doc.slides) && o.doc.slides.length ? o.doc : null; } catch { return null; } };
 const fmtWhen = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 // 파일 열기. 깨진 파일이면(저장 중 전기가 나간 경우 등) 가장 최근 예비본으로 되살릴지 물어봄 (2026-12-15)
 async function loadFileText(r) {
+  const at = findTab(r.path);
+  if (at >= 0 && at !== tabNo) { await goTab(at); return; }
+  if (at === tabNo) {   // 이미 보고 있는 파일: 파일 쪽이 더 새것이면 불러옴
+    const now = parseDocText(r.text);
+    closeBackstage();
+    if (now && JSON.stringify(now) !== JSON.stringify(doc)) { if (dirty || editing) resolveConflict(); else replaceDoc(now); }
+    return;
+  }
   const others = await window.api.presenceCheck?.(r.path).catch(() => []) || [];
   if (others.length && !confirm(`이 파일은 지금 "${others[0].computer}" 컴퓨터에서도 열려 있어요 (${agoText(others[0].ago)} 확인).\n양쪽에서 같이 고치면 한쪽 내용이 덮어써질 수 있어요.\n저쪽 앱을 먼저 끄는 게 안전해요.\n\n그래도 열까요?`)) return;
   const d = parseDocText(r.text);
-  if (d) { loadDoc(d, r.path); addRecent(r.path); return; }
+  if (d) { if (await openInTab(d, r.path)) addRecent(r.path); return; }
   const name = r.path.split(/[\\/]/).pop();
   const empty = !r.text || /^\0+$/.test(r.text.slice(0, 200));
   if (!/\.slides$/i.test(r.path) && !empty) { alert(`"${name}"은(는) 슬라이드 메이커 파일이 아니라서 열 수 없어요.`); return; }
@@ -2599,14 +2756,17 @@ async function loadFileText(r) {
   if (!confirm(`"${name}"을(를) 열 수 없어요.\n${why}\n\n가장 최근 예비본(${fmtWhen(bs[0].when)})으로 되살릴까요?\n되살린 내용은 원래 파일 자리에 다시 저장돼요.\n(다른 시간의 예비본은 파일 메뉴 → 예비본에서 고를 수 있어요)`)) return;
   const bd = parseDocText(await window.api.backupRead(bs[0].file));
   if (!bd) { alert('예비본도 읽지 못했어요. 예비본 폴더에서 다른 시간 것을 찾아 보세요.'); window.api.backupFolder(r.path); return; }
-  loadDoc(bd, r.path); addRecent(r.path);
+  if (!(await openInTab(bd, r.path))) return;
+  addRecent(r.path);
   markDirty(); autosaveNow();
   toast(`예비본(${fmtWhen(bs[0].when)})으로 되살렸어요`);
 }
 // 파일 메뉴 → 예비본: 지금 파일의 예전 내용으로 되돌리기 (Ctrl+Z로 다시 지금 내용으로)
 async function restoreBackup(b) {
   if (!confirm(`지금 내용을 ${fmtWhen(b.when)} 예비본으로 바꿀까요?\n마음에 안 들면 Ctrl+Z로 지금 내용으로 돌아와요.`)) return;
+  const at = filePath;
   const bd = parseDocText(await window.api.backupRead(b.file));
+  if (filePath !== at) return;
   if (!bd) { toast('이 예비본은 읽을 수 없어요'); return; }
   if (editing) finishEdit(true);
   change(() => { doc = bd; cur = clamp(cur, 0, doc.slides.length - 1); sel = []; });
@@ -2625,21 +2785,20 @@ function backupItems(q) {
 }
 async function openDoc() {
   exitTemplateMode();
-  if (!(await confirmDiscard())) return;
   const r = await window.api.fileOpen();
   if (r) loadFileText(r);
 }
 async function openRecent(p) {
   exitTemplateMode();
-  if (!(await confirmDiscard())) return;
+  const at = findTab(p);
+  if (at >= 0) { if (await goTab(at)) closeBackstage(); return; }   // 이미 열려 있으면 그 탭으로
   const r = await window.api.fileRead(p);
   if (!r) { toast('파일을 찾을 수 없어요'); localStorage.setItem('recent', JSON.stringify(recent().filter((x) => x !== p))); renderRecent(); return; }
   loadFileText(r);
 }
 async function newDocument(themeId) {
   exitTemplateMode();
-  if (!(await confirmDiscard())) return;
-  loadDoc(newDocObj(themeId), null);
+  await openInTab(newDocObj(themeId), null);
 }
 async function exportPdf(testPath) {
   exitTemplateMode();
@@ -2777,7 +2936,7 @@ async function renderFolders() {
       const b = document.createElement('button');
       const cur = filePath && x.path.toLowerCase().replace(/\//g, '\\') === filePath.toLowerCase().replace(/\//g, '\\');
       b.className = 'fold-file' + (cur ? ' cur' : '');
-      b.innerHTML = `<span class="ff-name">${esc(x.name)}</span>${x.sub ? `<span class="ff-sub">${esc(x.sub)}</span>` : ''}<span class="ff-when">${cur ? '지금 여는 중' : whenShort(x.mtime)}</span>`;
+      b.innerHTML = `<span class="ff-name">${esc(x.name)}</span>${x.sub ? `<span class="ff-sub">${esc(x.sub)}</span>` : ''}<span class="ff-when">${cur ? '지금 여는 중' : findTab(x.path) >= 0 ? '탭에 열려 있음' : whenShort(x.mtime)}</span>`;
       b.title = x.path;
       b.onclick = () => (cur ? closeBackstage() : openRecent(x.path));
       list.appendChild(b);
@@ -2811,11 +2970,11 @@ async function newFileIn(dir, nameArg) {
   const p = dir.replace(/[\\/]+$/, '') + '\\' + clean + '.slides';
   if (await window.api.pathExists(p)) { toast('같은 이름의 파일이 이미 있어요'); return null; }
   exitTemplateMode();
-  if (!(await confirmDiscard())) return null;
   const d = newDocObj(doc.theme);
   try { await window.api.fileSave({ path: p, text: JSON.stringify({ app: 'SlideMaker', v: 1, doc: d }), force: true }); }
   catch (e) { alert('파일을 만들지 못했어요.\n' + cleanErr(e)); return null; }
-  loadDoc(d, p); addRecent(p);
+  if (!(await openInTab(d, p))) return null;
+  addRecent(p);
   toast(`"${clean}"을(를) 만들었어요`);
   return p;
 }
@@ -2939,6 +3098,7 @@ function buildMenu(name, p) {
       add(mi('새 프레젠테이션', () => newDocument(doc.theme), { key: 'Ctrl+Shift+N' }),
         mi('테마 골라 새로 만들기…', () => openBackstage('new')),
         mi('열기…', openDoc, { key: 'Ctrl+O' }),
+        mi('이 프로젝트 닫기', () => closeTab(tabNo), { key: 'Ctrl+W' }),
         sub('연결된 폴더', folderMenuItems),
         sub('최근 파일', (q) => {
           const list = recent();
@@ -3447,6 +3607,12 @@ function setupEvents() {
 }
 
 function onKey(e) {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'w' || e.key === 'W' || e.key === 'ㅈ' || e.key === 'Tab')) {   // 프로젝트 탭 (Ctrl+W가 창을 닫아 버리지 않게 늘 막음)
+    e.preventDefault();
+    if (show || !$('dlg').classList.contains('hidden') || !$('setDlg').classList.contains('hidden') || trashOpen() || !$('backstage').classList.contains('hidden')) return;
+    if (e.key === 'Tab') { if (tabs.length > 1) goTab((tabNo + (e.shiftKey ? tabs.length - 1 : 1)) % tabs.length); } else if (!e.repeat) closeTab(tabNo);
+    return;
+  }
   if (!$('dlg').classList.contains('hidden')) return;
   if (trashOpen()) { if (e.key === 'Escape') { e.preventDefault(); closeTrash(); } return; }
   if (!$('setDlg').classList.contains('hidden')) { const k = e.key; if (k === 'Escape') closeSettings(false); if (k === 'Enter') closeSettings(true); return; }
@@ -3540,7 +3706,7 @@ function onKey(e) {
     const raw = await window.api.autosaveRead();
     if (raw) {
       const o = JSON.parse(raw);
-      if (o.doc && o.doc.slides?.length) { doc = o.doc; filePath = o.filePath || null; cur = clamp(o.cur || 0, 0, doc.slides.length - 1); dirty = !!o.dirty; }
+      if (o.doc && o.doc.slides?.length) { doc = o.doc; filePath = o.filePath || null; cur = clamp(o.cur || 0, 0, doc.slides.length - 1); dirty = !!o.dirty; restoreTabs(o); }
     }
   } catch (e) { console.error('자동 저장을 읽지 못함', e); }
   renderAll(); updateTitle();
@@ -3566,6 +3732,7 @@ window.SM = {
   doc: () => doc, cur: () => cur, sel: () => sel, editing: () => editing,
   exportPdf,
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
+  openInTab, goTab, closeTab, openRecent, newDocument, tabs: () => tabs.map((_, i) => ({ name: tabName(i), on: i === tabNo, path: tabInfo(i).filePath || null })),
   loadDoc, setView, setFocusMode, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
   setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, addFolder, newFileIn, renderFolders, folders: () => folderCache, cardJoinNext, cardTakeOut, cardUngroup, toggleCard, renameCard, setListMode, dropIntoCard, moveSlide, zoomThumbs, thumbWidth, newAlt, switchAlt, pasteImages, pasteRichHtml, cleanPastedHtml, htmlTables, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
 };

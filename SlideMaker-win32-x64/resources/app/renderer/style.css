@@ -500,3 +500,15 @@ body.focus-mode .alt-bar .alt-add { color: rgba(255,255,255,.5); }
 .tbl-grip .tg-del:hover { background: #fde8e4; color: #b3261e; }
 .tbl-drop { position: absolute; z-index: 19; height: 0; border-top: 3px solid var(--accent); pointer-events: none; }
 .el.flow table.tbl-dragging { opacity: .45; }
+
+/* 열어 둔 프로젝트 탭 */
+.doc-tabs { display: flex; align-items: flex-end; gap: 3px; height: 32px; padding: 0 8px; background: #e2dfd7; flex: none; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.doc-tab { display: flex; align-items: center; gap: 6px; height: 27px; min-width: 90px; max-width: 220px; padding: 0 5px 0 12px; border-radius: 8px 8px 0 0; background: #d5d1c7; color: var(--muted); font-size: 12.5px; flex: 0 1 auto; }
+.doc-tab:hover { background: #eae7e0; }
+.doc-tab.on { background: var(--panel); color: var(--accent); font-weight: 600; box-shadow: inset 0 2px 0 var(--accent); }
+.doc-tab .dt-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-tab .dt-dot { font-size: 8px; color: #b7791f; }
+.doc-tab .dt-x { padding: 0; width: 18px; height: 18px; justify-content: center; font-size: 10px; opacity: .55; flex: none; }
+.doc-tab .dt-x:hover { opacity: 1; background: #fde8e4; color: #b3261e; }
+.dt-add { height: 25px; margin-bottom: 1px; padding: 0 10px; color: var(--accent); font-weight: 600; white-space: nowrap; flex: none; }
+body.focus-mode .doc-tabs, body.tpl-mode .doc-tabs { display: none; }

@@ -22,3 +22,5 @@
 - userData = `%APPDATA%\슬라이드 메이커` (productName 따라감, 이름 바꾸지 말 것). autosave.json(+prev), layouts.json, folders.json, code-sync.json.
 - 원고 = 슬라이드 안 `flow:true` 글(템플릿 manuscript, 새 슬라이드는 늘 원고). 쪽은 세로로 k×(doc.h+PAGE_GAP), 넘치는 줄 앞 `.pg-gap`(저장 안 함, `stripGaps`)·Ctrl+Enter `.pb`(저장됨). render.js `layoutFlow`/`flowLayout`/`renderSlide({page})`, 편집 화면 `updateFlowEditor`. 쇼 목록 항목은 {i,p}. pptx 내보내기는 뺌(PDF만).
 - 목록 미리 보기는 슬라이드와 1:1이 아님(접힌 카드) → `thumbEl(i)`로 찾기.
+
+- 프로젝트 탭: 지금 탭은 `doc`·`filePath` 등 변수에, 나머지는 `tabs[i]`에. 새로 열 때는 `openInTab`, 바꿀 때는 `goTab`(떠나기 전 `settle`로 저장을 끝냄). `loadDoc`은 지금 탭을 덮어씀.
