@@ -314,14 +314,15 @@ function setTitleTop(y) {
   if (t) { placeTitle(t.elements, y * ((templates.h || 540) / doc.h)); saveTemplates(); }
   toast(n > 1 ? '모든 원고의 제목 위치를 바꿨어요 (Ctrl+Z로 되돌리기)' : '제목 위치를 바꿨어요 (Ctrl+Z로 되돌리기)');
 }
+// 평소엔 안 보이고, 제목 우클릭 → '제목 위치 조절하기'를 눌렀을 때만 나옴. 다른 곳을 누르거나 글쇠를 치면 사라짐
+let showTitleGrip = () => {};
 function setupTitleGrip() {
   const wrap = $('stageWrap'), grip = document.createElement('div');
   grip.id = 'titleGrip'; grip.className = 'tbl-grip title-grip hidden';
   grip.innerHTML = '<button class="tg-move" title="위아래로 끌어서 제목 위치 바꾸기 (모든 슬라이드)">↕</button><button class="tg-top" title="제목을 맨 위로 붙이기 (모든 슬라이드)">⤒</button>';
   wrap.append(grip);
-  let hideT = 0, dragging = false;
   const node = () => $('elLayer').querySelector('.page-title');
-  const hide = () => { clearTimeout(hideT); grip.classList.add('hidden'); };
+  const hide = () => grip.classList.add('hidden');
   const place = () => {
     const n = node();
     if (!n) return hide();
@@ -330,20 +331,16 @@ function setupTitleGrip() {
     grip.style.top = r.top - wr.top + wrap.scrollTop + 'px';
     grip.classList.remove('hidden');
   };
-  const hideSoon = () => { clearTimeout(hideT); hideT = setTimeout(() => { if (!dragging) hide(); }, 200); };
-  wrap.addEventListener('mousemove', (e) => {
-    if (dragging || e.buttons) return;
-    if (e.target.closest?.('.page-title')) { clearTimeout(hideT); place(); }
-    else if (e.target.closest?.('#titleGrip')) clearTimeout(hideT);
-    else if (!grip.classList.contains('hidden')) hideSoon();
-  });
-  wrap.addEventListener('mouseleave', hideSoon);
+  showTitleGrip = place;
+  addEventListener('mousedown', (e) => { if (!e.target.closest?.('#titleGrip')) hide(); }, true);
+  addEventListener('keydown', hide, true);
+  addEventListener('resize', hide);
+  wrap.addEventListener('wheel', (e) => { if (e.ctrlKey) hide(); }, { passive: true });
   grip.addEventListener('mousedown', (e) => {
     e.preventDefault(); e.stopPropagation();
     if (e.button !== 0 || !node()) return;
     if (e.target.closest('.tg-top')) { hide(); setTitleTop(TITLE_TOP); return; }
     if (editing) finishEdit();
-    dragging = true;
     const s = S(), before = clone(s.elements), y0 = titleIn(s.elements).y, my = e.clientY;
     let y = y0, moved = false;
     const move = (ev) => {
@@ -354,9 +351,9 @@ function setupTitleGrip() {
     };
     const up = () => {
       removeEventListener('mousemove', move); removeEventListener('mouseup', up);
-      dragging = false; hide();
       s.elements = before;   // 되돌리기 한 번에 원래대로 가도록, 끌기 전으로 돌려놓고 한꺼번에 바꿈
       if (moved) setTitleTop(y); else renderStage();
+      place();
     };
     addEventListener('mousemove', move); addEventListener('mouseup', up);
   });
@@ -3586,6 +3583,11 @@ function setupEvents() {
         p.appendChild(mi('붙여넣기', paste, { key: 'Ctrl+V' }));
         if (findEl(editing)?.flow) { p.appendChild(hr()); p.appendChild(mi('다음 쪽 넣기', insertPageBreak, { key: 'Ctrl+Enter' })); }
         const el = findEl(editing), td = e.target.closest('td');
+        if (isPageTitle(el)) {
+          p.appendChild(hr());
+          p.appendChild(mi('제목 위치 조절하기', () => showTitleGrip()));
+          p.appendChild(mi('제목을 맨 위로 붙이기 (모든 슬라이드)', () => setTitleTop(TITLE_TOP)));
+        }
         if (el?.type === 'table' && td) {
           p.appendChild(hr());
           for (const [op, l] of [['rowAbove', '위에 행 삽입'], ['rowBelow', '아래에 행 삽입'], ['colLeft', '왼쪽에 열 삽입'], ['colRight', '오른쪽에 열 삽입'], ['delRow', '행 삭제'], ['delCol', '열 삭제']]) {
