@@ -149,6 +149,10 @@ let tplMode = null, showNotes = true, toolbarHidden = false, openMenuName = null
 
 const S = () => doc.slides[cur];
 const findEl = (id) => S().elements.find((e) => e.id === id);
+// 원고의 제목: 글상자로 잡히지 않고(테두리·손잡이·옮기기·지우기 없음) 눌러서 글만 씀 (2026-12-19)
+const isPageTitle = (el) => !tplMode && el?.role === 'title' && el.type === 'text' && !!flowEl(S());
+const pickable = (els) => els.filter((e) => !isPageTitle(e));
+const dropTitleSel = () => { if (!editing) sel = sel.filter((id) => !isPageTitle(findEl(id))); };
 const selEls = () => sel.map(findEl).filter(Boolean);
 const nodeOf = (id) => $('elLayer').querySelector(`.el[data-id="${id}"]`);
 const canEdit = (el) => !!el && !el.field && (el.type === 'text' || el.type === 'table' || (el.type === 'shape' && !isLine(el)));
@@ -202,8 +206,9 @@ function renderStage() {
   else {
     layer.replaceChildren(...s.elements.map((el) => {
       const n = renderElement(doc, el, { editor: true, index: cur });
-      if (el.ph && isEmptyHtml(el.html) && !el.flow) n.classList.add('ph-box');
+      if (el.ph && isEmptyHtml(el.html) && !el.flow && !isPageTitle(el)) n.classList.add('ph-box');
       if (el.flow) n.classList.add('flow');
+      if (isPageTitle(el)) n.classList.add('page-title');
       return n;
     }));
   }
@@ -403,7 +408,7 @@ function drawSelection(guides = []) {
   const els = selEls();
   const multi = els.length > 1;
   for (const el of els) {
-    if (el.flow && !tplMode && !multi) continue;   // 원고는 글상자 테두리·손잡이 없이
+    if (isPageTitle(el) || (el.flow && !tplMode && !multi)) continue;   // 원고는 글상자 테두리·손잡이 없이
     const b = document.createElement('div');
     b.className = 'selbox' + (multi ? ' multi' : '') + (editing === el.id ? ' editing' : '');
     const line = isLine(el);
@@ -1154,7 +1159,7 @@ function beginMarquee(e, p0) {
     const p = toSlide(ev);
     const x = Math.min(p.x, p0.x), y = Math.min(p.y, p0.y), w = Math.abs(p.x - p0.x), h = Math.abs(p.y - p0.y);
     Object.assign(m.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
-    sel = S().elements.filter((el) => { const b = bbox([el]); return b.x >= x && b.y >= y && b.x + b.w <= x + w && b.y + b.h <= y + h; }).map((el) => el.id);
+    sel = pickable(S().elements).filter((el) => { const b = bbox([el]); return b.x >= x && b.y >= y && b.x + b.w <= x + w && b.y + b.h <= y + h; }).map((el) => el.id);
     drawSelection();
   }, () => { m.remove(); updateRibbon(); });
 }
@@ -1244,6 +1249,8 @@ function arrange(op) {
 }
 
 function deleteSel() {
+  if (editing && isPageTitle(findEl(editing))) finishEdit();
+  dropTitleSel();
   if (!sel.length) return;
   const els = selEls();
   // 빈 글 상자만 지울 땐 휴지통에 안 넣음 (쓸데없이 쌓이지 않게)
@@ -1257,6 +1264,7 @@ function deleteSel() {
 }
 function duplicateSel() {
   if (editing) finishEdit();
+  dropTitleSel();
   const els = selEls();
   if (!els.length) { if (focusArea === 'thumbs') dupSlide(); return; }
   change(() => {
@@ -1265,6 +1273,7 @@ function duplicateSel() {
   });
 }
 function nudge(dx, dy) {
+  dropTitleSel();
   const els = selEls(); if (!els.length) return;
   change(() => els.forEach((el) => { el.x = round(el.x + dx); el.y = round(el.y + dy); }));
 }
@@ -3118,7 +3127,7 @@ function buildMenu(name, p) {
         mi('잘라내기', () => copySel(true), { key: 'Ctrl+X' }), mi('복사', () => copySel(false), { key: 'Ctrl+C' }),
         mi('붙여넣기', paste, { key: 'Ctrl+V' }), mi('복제', duplicateSel, { key: 'Ctrl+D' }),
         mi('삭제 (휴지통으로)', deleteSel, { key: 'Delete', disabled: !sel.length }), mi(`휴지통…${doc.trash?.length ? ` (${doc.trash.length})` : ''}`, openTrash, { disabled: !!tplMode }), hr(),
-        mi('모두 선택', () => { if (editing) finishEdit(); sel = S().elements.map((x) => x.id); drawSelection(); updateRibbon(); }, { key: 'Ctrl+A' }));
+        mi('모두 선택', () => { if (editing) finishEdit(); sel = pickable(S().elements).map((x) => x.id); drawSelection(); updateRibbon(); }, { key: 'Ctrl+A' }));
       break;
     case 'insert':
       add(tplMode ? mi('새 템플릿', () => addSlide(), { key: 'Ctrl+N' }) : sub('새 슬라이드', (q) => layoutGrid(q, (k) => addSlide(k))), hr(),
@@ -3390,6 +3399,7 @@ function setupEvents() {
     if (e.button === 2) {
       if (editing && node?.dataset.id === editing) return;
       if (editing) finishEdit();
+      if (node && isPageTitle(findEl(node.dataset.id))) { e.preventDefault(); startEdit(node.dataset.id, e.clientX, e.clientY); return; }   // 제목은 글 메뉴(잘라내기·복사·붙여넣기)만
       if (node && !sel.includes(node.dataset.id)) { sel = [node.dataset.id]; drawSelection(); updateRibbon(); }
       if (!node) { sel = []; drawSelection(); updateRibbon(); }
       return;
@@ -3402,6 +3412,7 @@ function setupEvents() {
       if (!e.target.closest('[contenteditable="true"]')) e.preventDefault();
       return;
     }
+    if (node && isPageTitle(findEl(node.dataset.id))) { e.preventDefault(); startEdit(node.dataset.id, e.clientX, e.clientY); return; }   // Shift·Ctrl을 눌러도 상자로 안 잡힘
     // 원고: 글상자 없이 — 쪽의 빈 곳을 누르면 원고 끝에, 글(제목·본문)을 누르면 그 자리에 바로 쓰기
     const fe = !tplMode && !e.shiftKey && !e.ctrlKey && flowEl(S());
     if (fe && e.target.closest('#slide')) {
@@ -3638,7 +3649,7 @@ function onKey(e) {
   if (ctrl && lk === 'p') { e.preventDefault(); return exportPdf(); }
   if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   if (editing) {
-    if (k === 'Escape') { e.preventDefault(); finishEdit(); return; }
+    if (k === 'Escape') { e.preventDefault(); finishEdit(); dropTitleSel(); drawSelection(); updateRibbon(); return; }
     if (ctrl && ['b', 'i', 'u'].includes(lk)) { e.preventDefault(); return inlineCmd({ b: 'bold', i: 'italic', u: 'underline' }[lk]); }
     if (ctrl && ['l', 'e', 'r', 'j'].includes(lk)) { e.preventDefault(); return setProp('align', { l: 'left', e: 'center', r: 'right', j: 'justify' }[lk]); }
     if (ctrl && (k === ']' || k === '[')) { e.preventDefault(); return stepSize(k === ']' ? 1 : -1); }
@@ -3654,7 +3665,7 @@ function onKey(e) {
   if (ctrl) {
     const map = {
       z: undo, y: redo, c: () => copySel(false), x: () => copySel(true), v: paste, d: duplicateSel,
-      a: () => { if (focusArea === 'stage') { sel = S().elements.map((x) => x.id); drawSelection(); updateRibbon(); } },
+      a: () => { if (focusArea === 'stage') { sel = pickable(S().elements).map((x) => x.id); drawSelection(); updateRibbon(); } },
       b: () => inlineCmd('bold'), i: () => inlineCmd('italic'), u: () => inlineCmd('underline'),
       l: () => setProp('align', 'left'), e: () => setProp('align', 'center'), r: () => setProp('align', 'right'), j: () => setProp('align', 'justify'),
       ']': () => stepSize(1), '[': () => stepSize(-1),
@@ -3676,7 +3687,7 @@ function onKey(e) {
   if (!sel.length && (k === 'Home' || k === 'End')) { e.preventDefault(); return goSlide(k === 'Home' ? 0 : doc.slides.length - 1); }
   if (k === 'Tab') {
     e.preventDefault();
-    const els = S().elements; if (!els.length) return;
+    const els = pickable(S().elements); if (!els.length) return;
     const i = els.findIndex((x) => x.id === sel[0]);
     sel = [els[(i + (e.shiftKey ? -1 : 1) + els.length) % els.length].id];
     drawSelection(); updateRibbon(); return;
