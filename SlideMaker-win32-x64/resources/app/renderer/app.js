@@ -3180,6 +3180,7 @@ function buildMenu(name, p) {
         mi('기본', () => setView('normal'), { check: view === 'normal' }), mi('여러 슬라이드', () => setView('sorter'), { check: view === 'sorter' }), hr(),
         mi('분할 보기 (두 창)', () => setSplit(!splitOn), { check: splitOn, key: 'Ctrl+\\', disabled: !!tplMode }), hr(),
         mi('도구 모음', () => setToolbarHidden(!toolbarHidden), { check: !toolbarHidden, key: 'Ctrl+F1' }),
+        mi('맞춤법 검사 (빨간 밑줄)', () => setSpell(!spellOn), { check: spellOn, key: 'F7' }),
         mi('슬라이드 노트', CMD.toggleNotes, { check: showNotes }),
         mi('눈금선', () => { showGrid = !showGrid; renderStage(); }, { check: showGrid }),
         mi('스마트 가이드', () => (guidesOn = !guidesOn), { check: guidesOn }), hr(),
@@ -3269,7 +3270,7 @@ function applyDefaultsToEls(els) {
 }
 function openSettings() {
   closePopup();
-  $('setTitle').value = DEF.title; $('setBody').value = DEF.body; $('setDoc').checked = false;
+  $('setTitle').value = DEF.title; $('setBody').value = DEF.body; $('setDoc').checked = false; $('setSpell').checked = spellOn;
   $('setDlg').classList.remove('hidden');
   setTimeout(() => $('setTitle').select());
 }
@@ -3287,6 +3288,21 @@ function closeSettings(ok) {
   if ($('setDoc').checked && !tplMode) change(() => doc.slides.forEach((s) => applyDefaultsToEls(s.elements)));
   else renderAll();
   toast(`기본 글자 크기: 제목 ${DEF.title}, 본문 ${DEF.body}`);
+  if ($('setSpell').checked !== spellOn) setSpell($('setSpell').checked);
+}
+
+// ---------- 맞춤법 검사 켜기·끄기 (이 컴퓨터에서만 기억) ----------
+let spellOn = localStorage.getItem('spellOn') !== '0';
+const applySpell = () => { document.documentElement.spellcheck = spellOn; };
+applySpell();
+function setSpell(on) {
+  if (editing) finishEdit();   // 이미 그어진 빨간 줄까지 지우려면 글을 다시 그려야 함
+  spellOn = !!on;
+  localStorage.setItem('spellOn', spellOn ? '1' : '0');
+  applySpell();
+  const n = $('notes'), v = n.value; n.value = ''; n.value = v;
+  renderStage();
+  toast(spellOn ? '맞춤법 검사를 켰어요' : '맞춤법 검사를 껐어요 (빨간 밑줄이 안 나와요)');
 }
 
 // ---------- 집중 모드 (스크리브너처럼 슬라이드만 크게) ----------
@@ -3338,7 +3354,9 @@ function setupToolbar() {
     if (b.classList.contains('color-btn') && !b.querySelector('.bar')) b.insertAdjacentHTML('beforeend', '<i class="bar"></i>');
   });
   const fs = $('fontSel');
-  for (const [f, l] of FONTS) { const o = new Option(l, f); o.style.fontFamily = f; fs.add(o); }
+  const px = document.createElement('optgroup'); px.label = '픽셀 글꼴';
+  for (const [f, l, g] of FONTS) { const o = new Option(l, f); o.style.fontFamily = f; (g === 'pixel' ? px : fs).appendChild(o); }
+  fs.appendChild(px);
   fs.onchange = () => setFont(fs.value);
   const sz = $('sizeSel');
   sz.addEventListener('mousedown', () => setTimeout(() => sizeList(sz), 0));
@@ -3631,6 +3649,7 @@ function onKey(e) {
   const k = e.key, ctrl = e.ctrlKey || e.metaKey, lk = k.length === 1 ? k.toLowerCase() : k;
   if (!$('backstage').classList.contains('hidden')) { if (k === 'Escape') closeBackstage(); return; }
   if (!$('popup').classList.contains('hidden') && k === 'Escape') { closePopup(); return; }
+  if (k === 'F7') { e.preventDefault(); return setSpell(!spellOn); }
   if (k === 'F5') { e.preventDefault(); return startShow(e.shiftKey); }
   if (k === 'F11' || (ctrl && e.shiftKey && lk === 'f')) { e.preventDefault(); return setFocusMode(!focusMode); }
   if (ctrl && e.shiftKey && lk === 'l' && !editing) { e.preventDefault(); return setListMode(LIST_MODES[(LIST_MODES.indexOf(listMode) + 1) % 3]); }
@@ -3702,6 +3721,8 @@ function onKey(e) {
 
 // ---------- 시작 ----------
 (async () => {
+  // 픽셀 글꼴을 먼저 불러옴 (늦게 바뀌면 쪽 넘김 자리가 틀어짐). 2초 안에 안 되면 그냥 시작
+  await Promise.race([Promise.allSettled([...document.fonts].map((f) => f.load())), new Promise((r) => setTimeout(r, 2000))]);
   document.execCommand('defaultParagraphSeparator', false, 'div');
   setupToolbar();
   setupEvents();
@@ -3743,7 +3764,7 @@ window.SM = {
   doc: () => doc, cur: () => cur, sel: () => sel, editing: () => editing,
   exportPdf,
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
-  openInTab, goTab, closeTab, openRecent, newDocument, tabs: () => tabs.map((_, i) => ({ name: tabName(i), on: i === tabNo, path: tabInfo(i).filePath || null })),
+  setSpell, openInTab, goTab, closeTab, openRecent, newDocument, tabs: () => tabs.map((_, i) => ({ name: tabName(i), on: i === tabNo, path: tabInfo(i).filePath || null })),
   loadDoc, setView, setFocusMode, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
   setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, addFolder, newFileIn, renderFolders, folders: () => folderCache, cardJoinNext, cardTakeOut, cardUngroup, toggleCard, renameCard, setListMode, dropIntoCard, moveSlide, zoomThumbs, thumbWidth, newAlt, switchAlt, pasteImages, pasteRichHtml, cleanPastedHtml, htmlTables, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
 };

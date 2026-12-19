@@ -1,0 +1,7 @@
+Galmuri 7 / 9 / 11 / 11 Bold / 14 (갈무리)
+  Copyright (c) 2019-2023 Minseo Lee
+  This Font Software is licensed under the SIL Open Font License, Version 1.1.
+  https://scripts.sil.org/OFL  ·  https://github.com/quiple/galmuri
+DungGeunMo (둥근모꼴)
+  Public Domain
+글꼴 파일은 고치지 않고 그대로 넣었음.

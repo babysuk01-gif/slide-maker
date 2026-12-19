@@ -16,6 +16,8 @@ export const FONTS = [
   ['Malgun Gothic', '맑은 고딕'], ['Gulim', '굴림'], ['Dotum', '돋움'], ['Batang', '바탕'], ['Gungsuh', '궁서'],
   ['Arial', 'Arial'], ['Calibri', 'Calibri'], ['Segoe UI', 'Segoe UI'], ['Georgia', 'Georgia'],
   ['Times New Roman', 'Times New Roman'], ['Verdana', 'Verdana'], ['Tahoma', 'Tahoma'], ['Consolas', 'Consolas'], ['Impact', 'Impact'],
+  // 픽셀 글꼴: 앱에 같이 들어 있음 (fonts/, style.css @font-face) → 설치 안 된 컴퓨터에서도 나옴
+  ['Galmuri11', '갈무리 11', 'pixel'], ['Galmuri14', '갈무리 14', 'pixel'], ['Galmuri9', '갈무리 9', 'pixel'], ['Galmuri7', '갈무리 7', 'pixel'], ['DungGeunMo', '둥근모꼴', 'pixel'],
 ];
 export const fontLabel = (f) => (FONTS.find((x) => x[0] === f) || [f, f])[1];
 

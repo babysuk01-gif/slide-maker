@@ -512,3 +512,11 @@ body.focus-mode .alt-bar .alt-add { color: rgba(255,255,255,.5); }
 .doc-tab .dt-x:hover { opacity: 1; background: #fde8e4; color: #b3261e; }
 .dt-add { height: 25px; margin-bottom: 1px; padding: 0 10px; color: var(--accent); font-weight: 600; white-space: nowrap; flex: none; }
 body.focus-mode .doc-tabs, body.tpl-mode .doc-tabs { display: none; }
+
+/* 픽셀 글꼴 (fonts/LICENSE.txt) */
+@font-face { font-family: 'Galmuri11'; src: url('fonts/Galmuri11.ttf') format('truetype'); font-weight: 400; }
+@font-face { font-family: 'Galmuri11'; src: url('fonts/Galmuri11-Bold.ttf') format('truetype'); font-weight: 700; }
+@font-face { font-family: 'Galmuri14'; src: url('fonts/Galmuri14.ttf') format('truetype'); font-weight: 400; }
+@font-face { font-family: 'Galmuri9'; src: url('fonts/Galmuri9.ttf') format('truetype'); font-weight: 400; }
+@font-face { font-family: 'Galmuri7'; src: url('fonts/Galmuri7.ttf') format('truetype'); font-weight: 400; }
+@font-face { font-family: 'DungGeunMo'; src: url('fonts/DungGeunMo.ttf') format('truetype'); font-weight: 400; }
