@@ -95,9 +95,38 @@ function layoutEls(kind, W, H) {
     case 'manuscript': return [
       T(0.06, 0.05, 0.88, 0.1, { role: 'title', ph: '제목', size: Math.round(DEF.title * 0.7), valign: 'middle' }),
       T(0.06, 0.17, 0.88, 0.76, { ph: '여기에 바로 글을 쓰세요. 쪽이 넘치면 아래에 다음 쪽이 생겨요.', size: 14, flow: true }),
-    ];
+    ];   // 제목 자리는 ensureManuscript에서 위로 붙임
     default: return [];
   }
+}
+// 원고 제목 자리 (2026-12-19): 제목은 글자 높이만큼만 차지하고 본문이 바로 아래 붙음. fit = 글자 높이에 맞춰 늘고 줄어듦
+const TITLE_TOP = 14, TITLE_GAP = 4;
+const titleIn = (els) => (els || []).find((e) => e.role === 'title' && e.type === 'text');
+const bodyIn = (els) => (els || []).find((e) => e.flow && e.type === 'text');
+function titleHeight(t, d) {
+  const one = round((t.size || 18) * 1.2 * (t.spacing || 1) + 7.2);
+  if (!d || isEmptyHtml(t.html)) return one;
+  const host = document.createElement('div');
+  host.style.cssText = `position:fixed;left:-99999px;top:0;width:${d.w}px;visibility:hidden`;
+  const n = renderElement(d, t, {});
+  host.appendChild(n); document.body.appendChild(host);
+  const inner = n.querySelector('.txt-inner'), h = Math.max(inner.offsetHeight, inner.scrollHeight);
+  host.remove();
+  return Math.max(one, round(h + 7.2));
+}
+function setTitleHeight(els, h) {   // 제목 높이를 바꾸고 본문 시작을 그 아래로
+  const t = titleIn(els), b = bodyIn(els);
+  if (!t || !b) return;
+  t.h = h;
+  const y = round(t.y + h + TITLE_GAP);
+  b.h = Math.max(40, round(b.h - (y - b.y))); b.y = y;
+}
+function placeTitle(els, y, d) {
+  const t = titleIn(els);
+  if (!t || !bodyIn(els)) return false;
+  t.y = round(y); t.fit = true;
+  setTitleHeight(els, titleHeight(t, d));
+  return true;
 }
 function defaultTemplates() {
   return { w: 960, h: 540, slides: BUILTIN.map(([id, name]) => ({ id, name, bg: null, elements: layoutEls(id, 960, 540) })) };
@@ -105,8 +134,11 @@ function defaultTemplates() {
 let templates = defaultTemplates();
 // 사용자가 고친 템플릿(layouts.json)에 원고가 없으면 끝에 넣어 줌
 function ensureManuscript() {
-  if (!templates?.slides || templates.slides.some((t) => t.id === 'manuscript')) return;
-  templates.slides.push({ id: 'manuscript', name: '원고 (글쓰기)', bg: null, elements: layoutEls('manuscript', templates.w || 960, templates.h || 540) });
+  if (!templates?.slides) return;
+  if (!templates.slides.some((t) => t.id === 'manuscript')) templates.slides.push({ id: 'manuscript', name: '원고 (글쓰기)', bg: null, elements: layoutEls('manuscript', templates.w || 960, templates.h || 540) });
+  // 예전 기본 자리 그대로면(사용자가 안 옮겼으면) 제목을 위로 붙임
+  const els = templates.slides.find((t) => t.id === 'manuscript').elements, t = titleIn(els), H = templates.h || 540;
+  if (t && !t.fit && Math.abs(t.y - H * 0.05) < 1 && Math.abs(t.h - H * 0.1) < 1) placeTitle(els, TITLE_TOP);
 }
 // 다른 크기 슬라이드에 맞게 같은 비율로 줄이고 가운데로
 function fitEls(els, fw, fh, tw, th) {
@@ -268,6 +300,66 @@ function deleteFlowBlock(i) {
   if (!fe) return;
   if (editing) finishEdit(true);
   change(() => { const d = document.createElement('div'); d.innerHTML = fe.html; d.children[i]?.remove(); fe.html = d.innerHTML || '<div><br></div>'; });
+}
+// ---------- 원고 제목 위치 (2026-12-19): 제목에 마우스를 올리면 왼쪽에 손잡이 → 위아래로 끌기, ⤒ = 맨 위로. 모든 원고에 같이 적용 ----------
+function setTitleTop(y) {
+  if (tplMode) return;
+  if (editing) finishEdit(true);
+  y = clamp(round(y), 0, round(doc.h * 0.6));
+  let n = 0;
+  change(() => {
+    for (const s of doc.slides) for (const els of [s.elements, ...(s.alts || []).map((a) => a.elements)]) if (placeTitle(els, y, doc)) n++;
+  });
+  const t = tplById('manuscript');   // 새로 만드는 슬라이드도 같은 자리에
+  if (t) { placeTitle(t.elements, y * ((templates.h || 540) / doc.h)); saveTemplates(); }
+  toast(n > 1 ? '모든 원고의 제목 위치를 바꿨어요 (Ctrl+Z로 되돌리기)' : '제목 위치를 바꿨어요 (Ctrl+Z로 되돌리기)');
+}
+function setupTitleGrip() {
+  const wrap = $('stageWrap'), grip = document.createElement('div');
+  grip.id = 'titleGrip'; grip.className = 'tbl-grip title-grip hidden';
+  grip.innerHTML = '<button class="tg-move" title="위아래로 끌어서 제목 위치 바꾸기 (모든 슬라이드)">↕</button><button class="tg-top" title="제목을 맨 위로 붙이기 (모든 슬라이드)">⤒</button>';
+  wrap.append(grip);
+  let hideT = 0, dragging = false;
+  const node = () => $('elLayer').querySelector('.page-title');
+  const hide = () => { clearTimeout(hideT); grip.classList.add('hidden'); };
+  const place = () => {
+    const n = node();
+    if (!n) return hide();
+    const wr = wrap.getBoundingClientRect(), r = n.getBoundingClientRect();
+    grip.style.left = r.left - wr.left + wrap.scrollLeft - 30 + 'px';
+    grip.style.top = r.top - wr.top + wrap.scrollTop + 'px';
+    grip.classList.remove('hidden');
+  };
+  const hideSoon = () => { clearTimeout(hideT); hideT = setTimeout(() => { if (!dragging) hide(); }, 200); };
+  wrap.addEventListener('mousemove', (e) => {
+    if (dragging || e.buttons) return;
+    if (e.target.closest?.('.page-title')) { clearTimeout(hideT); place(); }
+    else if (e.target.closest?.('#titleGrip')) clearTimeout(hideT);
+    else if (!grip.classList.contains('hidden')) hideSoon();
+  });
+  wrap.addEventListener('mouseleave', hideSoon);
+  grip.addEventListener('mousedown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (e.button !== 0 || !node()) return;
+    if (e.target.closest('.tg-top')) { hide(); setTitleTop(TITLE_TOP); return; }
+    if (editing) finishEdit();
+    dragging = true;
+    const s = S(), before = clone(s.elements), y0 = titleIn(s.elements).y, my = e.clientY;
+    let y = y0, moved = false;
+    const move = (ev) => {
+      y = clamp(y0 + (ev.clientY - my) / zoom, 0, doc.h * 0.6);
+      if (Math.abs(ev.clientY - my) > 2) moved = true;
+      if (!moved) return;
+      placeTitle(s.elements, y, doc); renderStage(); place();
+    };
+    const up = () => {
+      removeEventListener('mousemove', move); removeEventListener('mouseup', up);
+      dragging = false; hide();
+      s.elements = before;   // 되돌리기 한 번에 원래대로 가도록, 끌기 전으로 돌려놓고 한꺼번에 바꿈
+      if (moved) setTitleTop(y); else renderStage();
+    };
+    addEventListener('mousemove', move); addEventListener('mouseup', up);
+  });
 }
 function setupTableGrip() {
   const wrap = $('stageWrap');
@@ -782,6 +874,16 @@ function syncEdit() {
   }
 }
 function autoGrow(el, node) {
+  if (node && isPageTitle(el)) {   // 제목이 두 줄이 되면 본문을 그만큼 밀어냄
+    const h = Math.max(titleHeight({ ...el, html: '' }), round(Math.max(node.querySelector('.txt-inner').offsetHeight, node.querySelector('.txt-inner').scrollHeight) + 7.2));
+    if (el.fit ? Math.abs(h - el.h) > 0.5 : h > el.h + 0.5) {
+      setTitleHeight(S().elements, h);
+      applyElStyles(doc, el, node);
+      const b = flowEl(S()), bn = nodeOf(b.id);
+      if (bn) { applyElStyles(doc, b, bn); scheduleFlow(); }
+    }
+    return;
+  }
   if (!node || el.type !== 'text' || (!el.flow && (el.ph || !el.autofit))) return;
   const inner = node.querySelector('.txt-inner');
   let need = round(Math.max(inner.offsetHeight, inner.scrollHeight) + 7.2);
@@ -1292,7 +1394,7 @@ function addSlide(kind) {
     return;
   }
   if (!kind) { ensureManuscript(); kind = 'manuscript'; }   // 2026-12-18 사용자: 새 슬라이드는 늘 원고 (글상자 안 씀)
-  change(() => { const s = makeSlide(doc, kind); if (S().card && runOf(cur).card) s.card = S().card; doc.slides.splice(cur + 1, 0, s); cur++; sel = []; });   // 카드 안에서 만들면 같은 카드로
+  change(() => { const s = makeSlide(doc, kind), nt = titleIn(S().elements); if (nt?.fit && titleIn(s.elements)?.fit) placeTitle(s.elements, nt.y); if (S().card && runOf(cur).card) s.card = S().card; doc.slides.splice(cur + 1, 0, s); cur++; sel = []; });   // 카드 안에서 만들면 같은 카드로
 }
 function dupSlide() {
   if (editing) finishEdit(true);
@@ -1689,6 +1791,7 @@ function toManuscript() {
     const newTitle = fresh.find((e) => e.role === 'title');
     if (title && !isEmptyHtml(title.html)) newTitle.html = title.html;
     s.elements = [newTitle, body, ...keep];
+    if (newTitle.fit) placeTitle(s.elements, newTitle.y, doc);
     s.layout = 'manuscript';
     sel = [];
   });
@@ -3165,6 +3268,7 @@ function buildMenu(name, p) {
       }
       add(mi('새 슬라이드', () => addSlide(), { key: 'Ctrl+N' }), mi('다음 쪽 넣기', insertPageBreak, { key: 'Ctrl+Enter', disabled: !flowEl(S()) }),
         mi('이 슬라이드를 원고 형식으로 바꾸기', toManuscript, { disabled: !!flowEl(S()) }),
+        mi('제목을 맨 위로 붙이기 (모든 슬라이드)', () => setTitleTop(TITLE_TOP), { disabled: !flowEl(S()) || !titleIn(S().elements) }),
         mi('슬라이드 복제', dupSlide), mi('슬라이드 삭제', deleteSlide), mi('슬라이드 숨기기', toggleHidden, { check: S().hidden }), hr(),
         sub('안 (1안·2안·3안)', altItems), hr(),
         sub('레이아웃 바꾸기', (q) => layoutGrid(q, applyLayout)), mi('슬라이드 템플릿 편집…', enterTemplateMode), hr(),
@@ -3267,6 +3371,8 @@ function togglePlaceholder(el) {
 // 템플릿의 개체 틀 크기를 기본값에 맞춤: 제목 개체 틀 → 제목 크기, 나머지 개체 틀 → 본문 크기
 function applyDefaultsToEls(els) {
   for (const e of els) if (e.type === 'text' && e.ph) e.size = e.role === 'title' ? DEF.title : DEF.body;
+  const t = titleIn(els);
+  if (t?.fit) placeTitle(els, t.y, isEmptyHtml(t.html) ? null : doc);
 }
 function openSettings() {
   closePopup();
@@ -3395,6 +3501,7 @@ function setupToolbar() {
 
 function setupEvents() {
   setupTableGrip();
+  setupTitleGrip();
   // 리본·메뉴 버튼은 누를 때 포커스를 뺏지 않게 (글자 편집 중 선택 영역 유지)
   document.addEventListener('mousedown', (e) => {
     if (e.target.closest('button') && !e.target.closest('.backstage')) e.preventDefault();
@@ -3764,7 +3871,7 @@ window.SM = {
   doc: () => doc, cur: () => cur, sel: () => sel, editing: () => editing,
   exportPdf,
   addSlide, goSlide, startShow, endShow, showNext, startEdit, finishEdit, insertImage, insertTable, setInsertMode, undo, redo, change, applyLayout,
-  setSpell, openInTab, goTab, closeTab, openRecent, newDocument, tabs: () => tabs.map((_, i) => ({ name: tabName(i), on: i === tabNo, path: tabInfo(i).filePath || null })),
+  setTitleTop, setSpell, openInTab, goTab, closeTab, openRecent, newDocument, tabs: () => tabs.map((_, i) => ({ name: tabName(i), on: i === tabNo, path: tabInfo(i).filePath || null })),
   loadDoc, setView, setFocusMode, openSettings, closeSettings, DEF: () => DEF, enterTemplateMode, exitTemplateMode, templates: () => templates, askText, applyTextStyle, setHighlight, setBold,
   setSplit, splitT: () => splitT, resolveConflict, syncInfo: () => syncInfo, addFolder, newFileIn, renderFolders, folders: () => folderCache, cardJoinNext, cardTakeOut, cardUngroup, toggleCard, renameCard, setListMode, dropIntoCard, moveSlide, zoomThumbs, thumbWidth, newAlt, switchAlt, pasteImages, pasteRichHtml, cleanPastedHtml, htmlTables, deleteSel, deleteSlide, deleteAlt, openTrash, restoreTrash, loadFileText, filePath: () => filePath,
 };
